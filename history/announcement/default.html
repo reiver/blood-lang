@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>The Announcement of Blood — November 7, 2026</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="anomaly" />
+<meta name="category" content="announcement" />
+<meta name="category" content="blood" />
+<meta name="category" content="history" />
+<meta name="category" content="kit langton" />
+<meta name="category" content="opencode" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">The Announcement</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">The Announcement</h1>
+			<p>
+				November 7, 2026 — “stirred them gently together”
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		On <time datetime="2026-11-07">November 7, 2026</time>, <strong>Kit Langton</strong> posted on X that he was making a programming language called <strong>Blood</strong>, and linked to <code>blood-lang.org</code>.
+	</p>
+	<p>
+		There was no compiler. There was no repository. There was a website and a claim.
+	</p>
+	<section>
+		<h1>What Was Promised</h1>
+		<p>
+			The announcement listed, in one breath:
+		</p>
+		<ul>
+			<li><strong>Faster than Rust.</strong></li>
+			<li><strong>Effect systems.</strong></li>
+			<li><strong>Metaprogramming.</strong></li>
+			<li><strong>“Zero-cost worktrees.”</strong></li>
+			<li><strong>Semantic merging.</strong></li>
+			<li><strong>Content-addressable code stored in SQLite.</strong></li>
+		</ul>
+		<p>
+			Those last three are the <strong>Unison</strong> ideas, and they are the ones that explain the rest of the design.
+			If each definition is stored under a hash of its <em>meaning</em>, then two branches that changed different definitions can be merged without a textual conflict, a worktree costs nothing to make, and a test only needs to re-run when something it actually depends on changed.
+		</p>
+		<p>
+			In a reply the same evening, Langton described the recipe:
+		</p>
+		<blockquote>
+			<p>
+				basically took all my favorite parts of Unison, Haskell, Scala, Rust, Zig, TypeScript, Koka, Elm, Swift and Lean and stirred them gently together
+			</p>
+		</blockquote>
+		<p>
+			(See <a href="../influences/">Influences on Blood</a> for what each of those actually contributed.)
+		</p>
+	</section>
+	<section>
+		<h1>The Six-Month Goal</h1>
+		<p>
+			Minutes later, Langton stated the goal that makes Blood a company project rather than a hobby:
+			that <strong>most of Anomaly’s software</strong> be rewritten in Blood within <strong>six months</strong>.
+		</p>
+		<p>
+			<strong>Anomaly</strong> is the company behind <strong>OpenCode</strong>, an open-source coding agent.
+			Langton’s own site describes his role plainly: <em>“I work at Anomaly on OpenCode. I make Blood.”</em>
+		</p>
+		<p>
+			On the night of the <a href="../version-0-0-19/">public release</a>, <strong>Dax</strong> (<code>@thdxr</code>) added detail to that goal: command-line tools, services, video games, media-production tools and cross-platform applications “we are building” would be written in Blood — and that this was <em>not</em> an experiment being thrown out.
+		</p>
+	</section>
+	<section>
+		<h1>Why The Announcement Mattered Later</h1>
+		<p>
+			The six weeks between this post and the first public compiler are the reason Blood had a credibility problem before it had users.
+		</p>
+		<p>
+			A language announced with benchmark claims and no downloadable compiler is, to a certain kind of reader, indistinguishable from a marketing exercise.
+			That reading showed up almost immediately, and hardened over the following month.
+			(See <a href="../the-vaporware-week/">The Vaporware Week</a>.)
+		</p>
+		<p>
+			It also set the terms of the argument.
+			Because the announcement led with “faster than Rust,” every subsequent conversation about Blood has been a conversation about benchmarks — rather than about the effect system, which is the part of the language that is actually unusual.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li>Kit Langton, posts on X, November 7, 2026.</li>
+			<li><a href="https://kitlangton.com/">kitlangton.com</a>.</li>
+			<li>dax (<code>@thdxr</code>), post on X, December 22, 2026.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../the-rust-compiler/">The Rust Compiler</a></li>
+			<li><a href="../influences/">Influences on Blood</a></li>
+			<li><a href="../the-vaporware-week/">The Vaporware Week</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
