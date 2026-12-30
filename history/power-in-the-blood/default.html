@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>“Power in the Blood”: Kit Langton Explains Blood — December 25, 2026</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="happy path programming" />
+<meta name="category" content="history" />
+<meta name="category" content="hylo" />
+<meta name="category" content="interview" />
+<meta name="category" content="kit langton" />
+<meta name="category" content="unison" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">“Power in the Blood”</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">“Power in the Blood”</h1>
+			<p>
+				December 25, 2026 — ninety minutes of Kit Langton explaining what he built and why
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Episode 128 of the <strong><em>Happy Path Programming</em></strong> podcast — “Power in the Blood with Kit Langton” — was published on <time datetime="2026-12-25">December 25, 2026</time>, three days after the <a href="../version-0-0-19/">first public release</a>.
+		It runs about an hour and thirty-one minutes, and it is the best single source on <em>why</em> <a href="../../">Blood</a> looks the way it does.
+	</p>
+	<p>
+		What follows are the claims from that interview that change how you read the language.
+	</p>
+	<section>
+		<h1>“I think I started on Halloween”</h1>
+		<p>
+			Langton said he <em>thought</em> he had started the work on <strong>Halloween 2026</strong>, and that it had not yet been two months.
+		</p>
+		<p>
+			The vagueness is itself informative. This was not a planned language project with a design document.
+			It started as something he was doing, and became a company project along the way.
+		</p>
+	</section>
+	<section>
+		<h1>Self-Hosting Was Not The Plan</h1>
+		<p>
+			The first compiler was written in <strong>Rust</strong>, for a few weeks.
+			He had <em>not</em> decided at the outset to self-host.
+			(See <a href="../the-rust-compiler/">The Rust Compiler</a>.)
+		</p>
+	</section>
+	<section>
+		<h1>The Design That Lost: Hylo-Style Mutable Value Semantics</h1>
+		<p>
+			This is the most technically interesting disclosure in the interview.
+		</p>
+		<p>
+			Langton said he first tried a design like <strong>Hylo</strong>’s — <em>mutable value semantics</em> — for a few weeks, and then switched to a compile-time ownership checker without lifetime annotations, having concluded that the <strong>automatic reference counting</strong> such a design implies <strong>would not be as fast as he wanted</strong>.
+		</p>
+		<p>
+			That decision is visible all through the shipped language:
+		</p>
+		<ul>
+			<li><strong>Zero-RC buffers.</strong> A <code>buf&lt;T&gt;</code> is 24 bytes of <code>{ ptr, len, cap }</code>; a <code>str</code> is 24 bytes with up to 23 stored inline; a <code>Box&lt;T&gt;</code> is 8 bytes. No headers, no refcounts, no copy-on-write.</li>
+			<li><strong>Atomic reference counting is opt-in and visible.</strong> Only <code>Shared&lt;T&gt;</code>, <code>Channel&lt;T&gt;</code>/<code>Sink&lt;T&gt;</code> and <code>std.sys.Waker</code> use it — and <code>Shared&lt;T&gt;</code> is a <em>linear</em> type, so the compiler makes you release it exactly once.</li>
+			<li><strong><code>.clone()</code> is always explicit</strong>, and the documentation has a whole “clone ladder” teaching you to avoid it.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>Unison Was The First Idea</h1>
+		<p>
+			Langton called <strong>Unison</strong> “the first idea and the primary motivation.”
+			Specifically: hashing each definition so that a test only re-runs when something it actually depends on changed.
+		</p>
+		<p>
+			He then said something that is easy to miss and quite important — that the <em>released</em> compiler had “rolled back a little bit” toward a <strong>file-first layout</strong> that was “OK for now,” while he still wanted to explore definition-level storage further.
+		</p>
+		<p>
+			So the content-addressed store is real, but Blood today is not the full Unison model.
+			An outside test found the difference: renaming a pure function re-ran two tests in Blood, and none in Unison — because Unison’s hashes omit names entirely, and Blood’s do not.
+		</p>
+	</section>
+	<section>
+		<h1>“Over 55 Deep Seeks Were Deployed In This Project”</h1>
+		<p>
+			Langton told the hosts that “over 55 deep seeks were deployed in this project,” and that after he brought the compiler into the Anomaly codebase he had help from the company — <strong>in particular Adam Hearn on concurrency</strong>.
+		</p>
+		<p>
+			This is the clearest statement of what “built with agents” concretely meant here, and the named human contribution is worth recording, because the structured-concurrency design (<code>scope</code>, <code>fork</code>, <code>all</code>, <code>race</code>, <code>race_ok</code>, <code>with_timeout</code>, deterministic fiber testing) is one of the more conventionally well-built parts of the language.
+		</p>
+	</section>
+	<section>
+		<h1>Why This Interview Matters</h1>
+		<p>
+			Most of the public argument about Blood in December 2026 was conducted without any of this.
+			The forums had a website, a video, a four-million-line commit and a benchmark table.
+		</p>
+		<p>
+			The interview supplies the thing that was missing: a coherent account of the design decisions, including <em>two that were abandoned</em>.
+			A project that can tell you what it tried and discarded — a Rust compiler, and a Hylo-style value semantics — is doing something more considered than the “AI slop” reading allows for.
+		</p>
+		<p>
+			It also makes the honest case for scepticism, in Langton’s own framing: this is a <a href="../minimum-viable-compiler/">minimum viable compiler</a>, it is nowhere near its final form, and a new language is hard to separate from models simply getting better.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><em>Happy Path Programming</em>, episode 128, “Power in the Blood with Kit Langton”, published December 25, 2026 (1 h 31 m). A transcript is published alongside the episode.</li>
+			<li><a href="https://kitlangton.com/">kitlangton.com</a> — also lists a <em>Ratcast</em> appearance, “Why AI Makes New Programming Languages Possible Again” (47 m).</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../the-rust-compiler/">The Rust Compiler</a></li>
+			<li><a href="../influences/">Influences on Blood</a></li>
+			<li><a href="../minimum-viable-compiler/">“A Minimum Viable Compiler”</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
