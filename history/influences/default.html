@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Influences on the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="elm" />
+<meta name="category" content="history" />
+<meta name="category" content="hylo" />
+<meta name="category" content="influences" />
+<meta name="category" content="koka" />
+<meta name="category" content="lean" />
+<meta name="category" content="rust" />
+<meta name="category" content="unison" />
+<meta name="category" content="zig" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">Influences</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Influences on Blood</h1>
+			<p>
+				what each of the ten languages Kit Langton named actually contributed
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		On <a href="../announcement/">the night he announced it</a>, <strong>Kit Langton</strong> described <a href="../../">Blood</a>’s recipe:
+	</p>
+	<blockquote>
+		<p>
+			basically took all my favorite parts of Unison, Haskell, Scala, Rust, Zig, TypeScript, Koka, Elm, Swift and Lean and stirred them gently together
+		</p>
+	</blockquote>
+	<p>
+		That is a fun sentence and a useless one on its own.
+		Here is what each of them is actually visible in.
+	</p>
+	<section>
+		<h1>Unison — the first idea</h1>
+		<p>
+			Langton has called Unison “the first idea and the primary motivation.”
+		</p>
+		<p>
+			Unison, by <strong>Paul Chiusano</strong> and <strong>Rúnar Bjarnason</strong>, stores each definition under a <strong>hash of its meaning</strong> — its syntax tree with dependencies included, with names kept only as metadata.
+			That one decision buys you: merges that cannot textually conflict, cheap worktrees, and — the part Blood cares most about — <strong>a test only needs re-running when something it genuinely depends on changed</strong>.
+		</p>
+		<p>
+			In Blood this appears as the <strong>store</strong>: a cache in <code>~/.cache/blood</code>, addressed by definition rather than by file, that <code>blood check</code> and <code>blood test</code> run against.
+			It is why checking a one-line change in 3.6 million lines takes about 0.2 seconds.
+		</p>
+		<p>
+			But Blood is <em>not</em> Unison. Langton has said the released compiler “rolled back a little bit” toward a file-first layout.
+			The observable difference: renaming a pure function re-runs two tests in Blood and none in Unison, because Unison’s hashes omit names and Blood’s do not.
+		</p>
+	</section>
+	<section>
+		<h1>Koka — typed effects</h1>
+		<p>
+			Koka, from Microsoft Research, is the language best known for <strong>row-polymorphic effect types</strong>: a function’s type says which effects it may perform.
+		</p>
+		<p>
+			Blood’s <code>needs { … }</code> is that idea, made concrete and non-academic:
+		</p>
+		<figure>
+			<pre><code>
+fn save_note(path: str, body: [u8]) -&gt; u64
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError }
+			</code></pre>
+		</figure>
+		<p>
+			Where Koka gives you effect <em>handlers</em>, Blood gives you <code>service</code>, <code>layer</code> and <code>provide</code> — and resolves them at compile time, so there is no dynamic dispatch.
+			Koka’s <code>fails</code>-equivalent (exceptions as an effect) is here too, as a second declared row.
+		</p>
+	</section>
+	<section>
+		<h1>Rust — ownership, minus the annotations</h1>
+		<p>
+			The debt is obvious and the departure is the point.
+		</p>
+		<p>
+			Blood keeps: single ownership, move semantics, borrows, a compile-time checker, no garbage collector, <code>Option</code> and <code>Result</code>, exhaustive <code>match</code>, traits over inheritance.
+		</p>
+		<p>
+			Blood drops: <strong>lifetime parameters</strong> (the compiler infers <em>origins</em>), <code>&amp;</code>/<code>&amp;mut</code> sigils at the type level (modes are <code>mut</code>/<code>move</code> at parameters <em>and call sites</em>), <code>as</code> casts, <code>::</code> paths, operator overloading beyond <code>Eq</code>/<code>Ord</code>, <code>dyn</code>, and macros-as-token-munching (<code>@derive</code> instead calls a Blood function at compile time).
+		</p>
+	</section>
+	<section>
+		<h1>Zig — metaprogramming and comptime</h1>
+		<p>
+			Zig’s central idea is that compile-time execution should be <em>the same language</em>, not a separate macro language.
+		</p>
+		<p>
+			Blood’s <code>@derive</code> is exactly that: it calls a Blood function during compilation, which generates code.
+			The expansion — like <code>const</code> initializers — runs on Blood’s own <abbr title="Blood Intermediate Representation">BIR</abbr> virtual machine.
+		</p>
+		<p>
+			Zig’s influence also shows in the attitude to explicitness: checked arithmetic by default, no hidden allocations, no hidden control flow, no <code>as</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Haskell and Scala — types, and the author’s background</h1>
+		<p>
+			Langton comes from the Scala world (and is a former colleague of <strong>John De Goes</strong>, of ZIO and Effect).
+			ZIO is a Scala effect system, and Blood’s services-and-layers vocabulary will look extremely familiar to anyone who has used it — <code>layer</code> is in fact ZIO’s word.
+		</p>
+		<p>
+			From Haskell: algebraic data types, exhaustive pattern matching, typeclass-style traits (<code>Eq</code>, <code>Ord</code>, <code>Show</code>, <code>Hash</code>, <code>Default</code>), and purity as something the type system tracks rather than something you promise.
+		</p>
+	</section>
+	<section>
+		<h1>Elm — the UI architecture</h1>
+		<p>
+			Blood’s <code>ui</code> package is the Elm Architecture, almost unmodified:
+		</p>
+		<figure>
+			<pre><code>
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds&lt;Msg&gt;) -&gt; ui.Cmds&lt;Msg&gt; {
+    match msg {
+        .Toggle(i) =&gt; { s.done[i] = !s.done[i]; s.published = false }
+        .Publish =&gt; s.published = true
+    }
+    move cmds
+}
+			</code></pre>
+		</figure>
+		<p>
+			A <code>State</code>, a <code>Msg</code> enum, an <code>on</code> function that folds messages into state and returns commands, and a view function that rebuilds the scene.
+			The same code targets macOS, Linux, iOS and the browser.
+		</p>
+		<p>
+			Elm’s other legacy here is the attitude to error messages — Blood’s diagnostics are named (<code>unhandled_failure</code>, <code>service_wiring</code>, <code>live_view</code>, <code>moved_read_param</code>) and documented with fixes.
+		</p>
+	</section>
+	<section>
+		<h1>Swift — syntax and ergonomics</h1>
+		<p>
+			Trailing closures (<code>xs.filter { x =&gt; x.ok }</code>), labelled arguments filling a struct parameter, <code>let … else</code>, string interpolation with <code>"$name"</code> and <code>"${expr}"</code>, and the <code>as_</code>/<code>to_</code>/<code>into_</code>/<code>from_</code> naming convention all come from this direction.
+		</p>
+		<p>
+			So, arguably, does the general project of “a systems language that doesn’t feel like one.”
+		</p>
+	</section>
+	<section>
+		<h1>TypeScript — refinement and gradual pragmatism</h1>
+		<p>
+			Blood’s <code>where</code> clause is a refinement type:
+		</p>
+		<figure>
+			<pre><code>
+type Month = u8 where self &gt;= 1 &amp;&amp; self &lt;= 12
+type Percent = u64 where self &lt;= 100
+			</code></pre>
+		</figure>
+		<p>
+			The compiler proves the rule for a literal or for a value guarded on its path; where it cannot, you get <code>Percent(n)</code> (traps) or <code>Percent.check(n)</code> (returns an <code>Option</code>).
+			That “prove it where you can, check it where you can’t” pragmatism is a very TypeScript instinct.
+		</p>
+	</section>
+	<section>
+		<h1>Lean — verification as a first-class activity</h1>
+		<p>
+			Lean is a proof assistant, and Blood is emphatically not one.
+			Its <code>requires</code>/<code>ensures</code> contracts are checked <em>at runtime</em>, and the security policy says so explicitly: “They are not proofs.”
+		</p>
+		<p>
+			What Blood took is the <em>posture</em> — that checking a specification should be a normal part of writing a program, not a research exercise.
+			It lands as the <code>verify</code> package: property tests with shrinking, model checking over every reachable state of a finite model, linearizability checking, and mutation testing that asks whether your checks would have caught a deliberately broken version.
+		</p>
+	</section>
+	<section>
+		<h1>Hylo — the one that was tried and rejected</h1>
+		<p>
+			Not in the list, but the most informative of all.
+		</p>
+		<p>
+			Langton spent a few weeks on a <strong>Hylo</strong>-style design — <em>mutable value semantics</em>, where everything is a value and the compiler elides copies — and abandoned it after concluding that the automatic reference counting it implies would not be fast enough.
+		</p>
+		<p>
+			What replaced it is the <strong>Zero-RC</strong> model that shipped.
+			(See <a href="../power-in-the-blood/">“Power in the Blood”</a>.)
+		</p>
+	</section>
+	<section>
+		<h1>The Counter-Argument: It’s A Zeitgeist, Not A Discovery</h1>
+		<p>
+			It is worth recording the strongest criticism of this lineage, because it is a fair one.
+		</p>
+		<p>
+			A Lobsters commenter grouped Blood with a whole cohort of languages “rushing out” at the same time, all with: a WebAssembly target without an embedded runtime, algebraic types and pattern matching, Zig-style metaprogramming, <em>some</em> answer to Rust’s borrow checker, Go-ish concurrency syntax, and a formal-methods hook.
+			A reply called the list a <strong>design zeitgeist rather than new research</strong> — algebraic types, borrow checking and formal verification are all decades old.
+		</p>
+		<p>
+			On <time datetime="2026-12-02">December 2, 2026</time>, <strong>John De Goes</strong> made a related argument at more length: that agents are better served by languages built for them, but that mainstream languages can absorb the same ideas, and a new language still has to pay for its ecosystem, its tooling and its compiler bugs.
+			He named four properties he cares about — code the computer remembers, programs queryable by meaning, requirements a machine can check, and parallel updates that stay checked — credited Unison with the hashing idea, and placed Blood in that line alongside Vercel Labs’ Zero, MoonBit, Vera, Bend 2 and Epic Games’ Verse.
+			His own alternative was to keep TypeScript and store checked definitions in a database, with text as merely an input format.
+			(He disclosed that Ziverge is an implementation partner of Effect, and that Langton is a former colleague.)
+		</p>
+		<p>
+			The fair conclusion: nothing in Blood is new. The <em>assembly</em> might be.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li>Kit Langton, posts on X, November 7, 2026.</li>
+			<li><em>Happy Path Programming</em>, episode 128, December 25, 2026.</li>
+			<li>John De Goes, essay of December 2, 2026.</li>
+			<li>Lobsters thread on Blood, December 22, 2026.</li>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/</code>, <code>skills/blood/references/language.md</code>, <code>.github/SECURITY.md</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../announcement/">The Announcement</a></li>
+			<li><a href="../power-in-the-blood/">“Power in the Blood”</a></li>
+			<li><a href="../../learn-the-hard-way/">Learn Blood The Hard Way</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
