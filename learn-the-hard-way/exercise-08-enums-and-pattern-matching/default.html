@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 8: Enums and Pattern Matching — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="enums" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="match" />
+<meta name="category" content="pattern matching" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 8</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 8: Enums and Pattern Matching</h1>
+			<p>
+				Rules P and P′, and why bare <code>Some(x)</code> is refused
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace shapes
+
+@derive(Copy, Eq, Show)
+pub enum Shape {
+    Circle { r: u64 }
+    Rect { w: u64, h: u64 }
+    Pt(u64, u64)
+    Empty
+}
+
+@derive(Copy, Eq, Show)
+pub enum Status {
+    Open
+    Paid { at: u64 }
+}
+
+pub fn area(s: Shape) -&gt; u64 {
+    match s {
+        .Circle(r) =&gt; 3 * r * r,
+        .Rect { w, h } =&gt; w * h,
+        .Pt(_, _) =&gt; 0,
+        .Empty =&gt; 0,
+    }
+}
+
+pub fn big(s: Shape) -&gt; bool {
+    match s {
+        .Rect { w, h } if w * h &gt; 100 =&gt; true,
+        .Circle(r) if r &gt; 5 =&gt; true,
+        _ =&gt; false,
+    }
+}
+
+pub fn paid_at(s: Status) -&gt; u64 {
+    if s is .Paid(at) { at } else { 0 }
+}
+
+pub fn first_label(o: Option&lt;str&gt;) -&gt; str {
+    let .Some(v) = o else { return "none" }
+    v
+}
+
+test "areas" {
+    assert area(.Rect { w: 2, h: 3 }) == 6
+    assert area(.Circle(4)) == 48
+    assert area(.Pt(1, 2)) == 0
+    assert area(.Empty) == 0
+}
+
+test "guards and is" {
+    assert big(.Rect { w: 20, h: 20 })
+    assert !big(.Rect { w: 2, h: 2 })
+    assert paid_at(.Paid(99)) == 99
+    assert paid_at(.Open) == 0
+}
+
+test "let else" {
+    assert first_label(.Some("hi")) == "hi"
+    assert first_label(.None) == "none"
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>Rule P and Rule P′</h1>
+		<p>
+			Blood has two naming rules for variant construction and patterns, and the official documentation literally calls them <strong>Rule P</strong> and <strong>Rule P′</strong>. Learn them now and save yourself an hour.
+		</p>
+		<dl>
+			<dt>Rule P — tuple (positional) variants</dt>
+			<dd>
+				<p>
+					<code>Pt(u64, u64)</code> builds as <code>Shape.Pt(3, 4)</code> or <code>.Pt(3, 4)</code>, and matches as <code>.Pt(x, y)</code>.
+				</p>
+			</dd>
+			<dt>Rule P′ — a <em>single</em> named field takes position 0</dt>
+			<dd>
+				<p>
+					<code>Circle { r: u64 }</code> has one field, so it builds and matches as <code>.Circle(4)</code> — <em>positionally</em> — even though the field has a name.
+				</p>
+				<p>
+					This is why <code>Option.Some(x)</code> works even though the variant is declared with a field called <code>value</code>, and why <code>.Ok(x)</code>, <code>.Err(e)</code> and <code>Status.Paid(ts)</code> all work.
+					The named form <code>Option.Some { value: x }</code> still compiles and means the same thing, but is listed under “Avoid.”
+				</p>
+			</dd>
+			<dt>Multi-field named variants keep braces</dt>
+			<dd>
+				<p>
+					<code>.Rect { w: 2, h: 3 }</code>, <code>.Note { tag: "ok", score: 1 }</code>.
+				</p>
+			</dd>
+			<dt>Unit variants take nothing</dt>
+			<dd>
+				<p>
+					<code>.Empty</code>, <code>.None</code> — no parentheses, no braces.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Why Bare <code>Some(x)</code> Is Refused</h1>
+		<p>
+			In an <strong>expression</strong>, bare <code>Some(x)</code>, <code>None</code>, <code>Ok(v)</code> and <code>Err(e)</code> are refused with <code>unbound_name</code>.
+			Because Blood has no imports, nothing is pulling those names into scope.
+		</p>
+		<p>
+			You have two spellings:
+		</p>
+		<figure>
+			<pre><code>
+let a: Option&lt;u64&gt; = .Some(42)      // leading dot: the expected type is known
+let b = Option.Some(42)             // qualified: always works
+let c = Option&lt;u64&gt;.None
+			</code></pre>
+		</figure>
+		<p>
+			In a <strong>pattern</strong> — inside <code>match</code>, <code>is</code>, or <code>let … else</code> — the rules are looser.
+			All of <code>.Some(v)</code>, <code>Option.Some(v)</code>, bare <code>Some(v)</code> and <code>.Note { score, .. }</code> work.
+		</p>
+		<p>
+			So the asymmetry is: tight in expressions, relaxed in patterns.
+		</p>
+	</section>
+	<section>
+		<h1>Four Ways To Take An Enum Apart</h1>
+		<p>
+			Use the smallest one that fits. The official style guide is explicit that a two-arm <code>match</code> should usually be an <code>is</code>.
+		</p>
+		<dl>
+			<dt><code>match</code> — when you handle several cases</dt>
+			<dd>
+				<p>
+					Must be <strong>exhaustive</strong>; a <code>_</code> wildcard can cover the rest.
+					Arms take guards: <code>pat if cond =&gt; …</code>.
+					<code>match</code> takes a tuple (<code>match (a, b) { (.Some(x), .Some(y)) =&gt; … }</code>); <code>is</code> does not.
+				</p>
+			</dd>
+			<dt><code>is</code> — when you want one case</dt>
+			<dd>
+				<p>
+					<code>if x is .Some(v) { … }</code>, <code>if k is .A(v) | .B(v) { v }</code>, <code>if r is .Ok(v) &amp;&amp; v &gt; 0 { … }</code>.
+				</p>
+			</dd>
+			<dt><code>let … else</code> — when the other case bails out</dt>
+			<dd>
+				<p>
+					<code>let .Some(v) = x else { return }</code>. The <code>else</code> block must diverge.
+				</p>
+			</dd>
+			<dt><code>while … is …</code> — when you are draining something</dt>
+			<dd>
+				<p>
+					<code>while step() is .Some(v) { … }</code>, instead of a <code>loop</code> with a <code>break</code> in a <code>match</code>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>The Four <code>is</code> Caveats</h1>
+		<p>
+			These are in the language reference as a numbered list, which should tell you how often people hit them.
+		</p>
+		<ol>
+			<li>
+				<code>if x is .Some(v) &amp;&amp; cond</code> binds <code>v</code> in <code>cond</code> and in the true branch — <strong>so keep <code>is</code> on the left of <code>&amp;&amp;</code>.</strong>
+			</li>
+			<li>
+				<code>!(x is .Some(v)) || rhs</code> binds <code>v</code> only in <code>rhs</code>.
+			</li>
+			<li>
+				<code>if mut … is …</code> is not supported.
+			</li>
+			<li>
+				For <code>Option&lt;linear T&gt;</code>, <code>if x is .Some(v)</code> on a named local <em>borrows</em>; write <code>if move x is .Some(v)</code> to consume. (<a href="../exercise-25-linear-types/">Exercise 25</a>.)
+			</li>
+		</ol>
+		<p>
+			And one precedence fact worth memorising: <strong><code>is</code> binds tighter than <code>??</code></strong>.
+			So you must write <code>(a ?? .None) is .Some(_)</code>, with the parentheses.
+		</p>
+	</section>
+	<section>
+		<h1>Guards Must Be Pure</h1>
+		<p>
+			A <code>match</code> or <code>catch</code> guard — the <code>if cond</code> after a pattern — must be <strong>pure and read-only</strong>.
+		</p>
+		<p>
+			No assignment. No mutation. No <code>move</code>. No <code>defer</code>. No <code>fail</code>. No calls that have a <code>needs</code> row.
+			Break any of those and the checker refuses it with <code>invalid_pattern_guard</code>.
+		</p>
+		<p>
+			This is a good rule. A guard that could fail or perform I/O makes a <code>match</code> unreadable.
+		</p>
+	</section>
+	<section>
+		<h1>What <code>match</code> Costs</h1>
+		<p>
+			Two performance notes that are easy to miss and expensive to miss:
+		</p>
+		<ul>
+			<li>
+				<strong><code>match</code> copies enum payloads.</strong>
+				If a payload is secret material, that matters — use <code>std.crypto.Secret</code>, which supports <code>volatile_zero</code>.
+			</li>
+			<li>
+				<strong><code>match move</code> on an implicitly recursive enum deep-clones the tail.</strong>
+				Popping down a list this way is O(N²).
+				Use <code>Box&lt;T&gt;</code> with <code>.take()</code>, or an index into a <code>Vec</code> used as an arena.
+			</li>
+		</ul>
+		<p>
+			Enums <em>can</em> recurse directly, unlike structs — their cells are headerless and uniquely owned, with no reference counting. But a deep clone of a long chain is still a deep clone.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Delete the <code>.Empty</code> arm from <code>area</code>. Read the exhaustiveness error.</li>
+			<li>Replace the deleted arm with <code>_ =&gt; 0</code>. Now add a fifth variant to <code>Shape</code> and confirm the compiler does <em>not</em> warn you — this is the cost of a wildcard.</li>
+			<li>Write <code>let x = Some(1)</code> and read <code>unbound_name</code>. Fix it two ways.</li>
+			<li>Write <code>.Circle { r: 4 }</code> instead of <code>.Circle(4)</code>. Confirm both work.</li>
+			<li>Write <code>if cond &amp;&amp; x is .Some(v) { v }</code> — with <code>is</code> on the <em>right</em>. Read what happens to <code>v</code>.</li>
+			<li>Write <code>a ?? .None is .Some(_)</code> without parentheses and work out what it parsed as.</li>
+			<li>Put a function call with a <code>needs</code> row in a guard. Read <code>invalid_pattern_guard</code>.</li>
+			<li>Write a guard that assigns to a local. Read the same error.</li>
+			<li>Convert <code>paid_at</code> from <code>is</code> to a two-arm <code>match</code>, then back. Decide which you prefer, then note that the style guide prefers <code>is</code>.</li>
+			<li>Build a recursive enum — a cons list of <code>u64</code> — and write a length function with <code>loop</code>. Then write one with <code>match move</code> and think about why the second is O(N²).</li>
+			<li>Use an or-pattern that binds: <code>if k is .A(v) | .B(v) { v }</code>. Then try one where the two variants bind different names, and read the error.</li>
+			<li>Write <code>match (a, b)</code> over two <code>Option&lt;u64&gt;</code>s, covering all four combinations.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Are there range patterns? Slice patterns?</dt>
+			<dd>
+				<p>
+					No, and no. <code>match</code> supports variants, literals and consts, nested patterns, or-patterns with <code>|</code>, and <code>..</code> rest patterns in structs.
+					For a range, use a guard. For a slice, index it.
+				</p>
+			</dd>
+			<dt>Can I <code>match</code> on a string?</dt>
+			<dd>
+				<p>
+					Yes — <code>match</code> works on <code>str</code>, and the arms may use <code>|</code> to join alternatives.
+				</p>
+			</dd>
+			<dt>Why does my enum arm say the payload type is wrong?</dt>
+			<dd>
+				<p>
+					Most often because you wrote the braced form for a single-field variant somewhere and the positional form elsewhere, and one of them does not match the declaration.
+					Rule P′ makes both legal, which occasionally makes the error message confusing. Check the declaration.
+				</p>
+			</dd>
+			<dt>How do I get the name of a variant as text?</dt>
+			<dd>
+				<p>
+					<code>@derive(Show)</code> and interpolate it. You get the <em>qualified</em> name — <code>Status.Open</code>, not <code>Open</code>.
+				</p>
+			</dd>
+			<dt>Is there anything like <code>dyn Trait</code> for a heterogeneous list?</dt>
+			<dd>
+				<p>
+					No. <code>dyn</code> parses but fails with <code>unsupported_type</code>.
+					The three substitutes are: an <code>enum</code> (closed set, zero cost, exhaustiveness checking), a bounded generic <code>&lt;T: Trait&gt;</code> (monomorphised), or a <code>service</code> with one <code>layer</code> per case (open set, resolved at compile time).
+					For a list of different shapes, an <code>enum</code> is nearly always right.
+				</p>
+			</dd>
+			<dt>Do derived enums compare by tag first?</dt>
+			<dd>
+				<p>
+					Yes — <code>@derive(Eq, Ord)</code> compares the tag before the payload, in declaration order. So variant order is part of your API.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-07-structs/" rel="prev">← Exercise 7: Structs</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-09-loops/" rel="next">Exercise 9: Loops →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
