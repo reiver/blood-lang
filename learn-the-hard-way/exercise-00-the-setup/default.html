@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 0: The Setup — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="install" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="setup" />
+<meta name="category" content="toolchain" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 0</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 0: The Setup</h1>
+			<p>
+				one binary, one project, four commands
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Blood ships as <strong>one binary</strong> that does everything — check, test, lint, build, run, benchmark, profile, format, manage packages, and serve <abbr title="Language Server Protocol">LSP</abbr>.
+		There is no separate build tool, no separate package manager, and no separate test runner.
+	</p>
+	<p>
+		Before you start, make sure your machine is one of these:
+	</p>
+	<dl>
+		<dt>macOS 15 or newer, Apple Silicon</dt>
+		<dd><p>Needs Xcode Command Line Tools.</p></dd>
+		<dt>Linux x86-64</dt>
+		<dd><p>Needs glibc 2.27+, Clang 16+, and an Intel Haswell or AMD Zen <abbr title="Central Processing Unit">CPU</abbr> or newer. musl is not supported.</p></dd>
+		<dt>Linux arm64</dt>
+		<dd><p>Needs glibc 2.27+, Clang 16+, and an AWS Graviton2 or Raspberry Pi 5 <abbr title="Central Processing Unit">CPU</abbr> or newer.</p></dd>
+		<dt>Windows 10 or 11, x86-64</dt>
+		<dd><p><strong>Experimental.</strong> Needs Clang 16+, <code>lld-link</code>, MSVC Build Tools and the Windows SDK. Expect friction.</p></dd>
+	</dl>
+	<p>
+		Intel macOS is cross-compile only — you can target it, but you cannot run the compiler on it.
+	</p>
+	<section>
+		<h1>Install It</h1>
+		<p>
+			The project’s own one-liner:
+		</p>
+		<figure>
+			<pre><code>
+curl -fsSL https://blood-lang.org/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+			</code></pre>
+		</figure>
+		<p>
+			If you would rather look before you leap — and for a tool that will run arbitrary build steps on your machine, you should —
+			download the installer and read it first:
+		</p>
+		<figure>
+			<pre><code>
+curl -fsSL -o install.sh \
+  https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
+less install.sh
+sh install.sh
+			</code></pre>
+		</figure>
+		<p>
+			On Windows, the equivalent is <code>tools/install/install.ps1</code>, run with <code>powershell</code> or <code>pwsh -File install.ps1</code>.
+		</p>
+		<p>
+			The installer puts <code>blood</code> and its precompiled standard library (<code>std-store</code>) into <code>~/.blood</code>, verifying SHA-256 as it goes.
+			<strong>Those two must stay together.</strong>
+			If you move <code>blood</code> somewhere without <code>std-store</code> beside it, nothing will compile and the error will not be obvious.
+		</p>
+		<p>
+			Check it:
+		</p>
+		<figure>
+			<pre><code>
+blood --version
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Make A Project</h1>
+		<figure>
+			<pre><code>
+blood new hello
+cd hello
+			</code></pre>
+		</figure>
+		<p>
+			Look at what it made:
+		</p>
+		<figure>
+			<pre><code>
+package.blood
+main.blood
+			</code></pre>
+		</figure>
+		<p>
+			<code>package.blood</code> is the manifest. It is itself written in Blood syntax, not <abbr title="Tom's Obvious Minimal Language">TOML</abbr> or <abbr title="JavaScript Object Notation">JSON</abbr>:
+		</p>
+		<figure>
+			<pre><code>
+Package {
+    name: "hello"
+}
+			</code></pre>
+		</figure>
+		<p>
+			Only <code>name</code> is required.
+		</p>
+		<p>
+			<code>blood new</code> also takes <code>--lib</code> (a library with no program entry) and <code>--workspace</code> (a multi-package workspace, which writes a <code>workspace.blood</code> instead).
+		</p>
+	</section>
+	<section>
+		<h1>The Four Commands</h1>
+		<p>
+			Run each of these, in this order, and watch what they do.
+		</p>
+		<figure>
+			<pre><code>
+blood check
+blood test
+blood build
+blood run
+			</code></pre>
+		</figure>
+		<dl>
+			<dt><code>blood check</code></dt>
+			<dd>
+				<p>
+					Type-checks. This is the fast one — it runs against an incremental store and reuses everything it can.
+					This is the command you will run hundreds of times a day.
+				</p>
+			</dd>
+			<dt><code>blood test</code></dt>
+			<dd>
+				<p>
+					Checks the code the tests reach, then runs the tests that could have been affected.
+					It <strong>skips tests whose results cannot have changed</strong>.
+				</p>
+			</dd>
+			<dt><code>blood build</code></dt>
+			<dd>
+				<p>
+					Produces a binary. Optimised by default; <code>--dev</code> gives you the unoptimised build.
+					This is the <em>slow</em> one — see the Common Questions.
+				</p>
+			</dd>
+			<dt><code>blood run</code></dt>
+			<dd>
+				<p>
+					Builds and runs. Defaults to <code>--dev</code>.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			One rule worth internalising immediately:
+			<strong><code>check</code>, <code>test</code> and <code>build</code> never edit your files.</strong>
+			(The one exception is <code>blood test --update</code>, which you have to ask for by name.)
+		</p>
+	</section>
+	<section>
+		<h1>Where The Cache Lives</h1>
+		<p>
+			Since <code>0.0.23</code>, Blood keeps its store <em>outside</em> your project:
+		</p>
+		<dl>
+			<dt>macOS and Linux</dt>
+			<dd><p><code>~/.cache/blood</code></p></dd>
+			<dt>Windows</dt>
+			<dd><p><code>%LOCALAPPDATA%\blood\cache</code></p></dd>
+		</dl>
+		<p>
+			You can point somewhere else with <code>--db <var>DIR</var></code> or <code>$BLOOD_DB</code>, and trim it with <code>blood cache prune --max-gb <var>N</var></code>.
+		</p>
+		<p>
+			<strong>A security note that is not theoretical:</strong>
+			if you clone a repository you do not trust, and it contains a <code>.blood/</code> folder, <em>delete it</em> and let Blood rebuild.
+			Blood’s own security policy says so, and there have been advisories in this area.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood --version
+blood 0.0.28
+
+$ blood new hello &amp;&amp; cd hello
+
+$ blood check
+ok
+
+$ blood test
+1 test, 1 passed
+
+$ blood run
+hello, world
+			</code></pre>
+		</figure>
+		<p>
+			(The exact wording of the output changes between releases. What matters is that all four commands succeed.)
+		</p>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>
+				Run <code>blood --help</code>, then <code>blood --help-all</code>. The second one is much longer. Skim it. You are not memorising it; you are learning what <em>exists</em>.
+			</li>
+			<li>
+				Run <code>blood guide</code> with no arguments. Then <code>blood guide list</code>. Then pick one — <code>blood guide ownership</code> — and read it. These work offline and outside a project.
+			</li>
+			<li>
+				Run <code>blood test</code> twice in a row and compare how long each takes. Then edit <code>main.blood</code> trivially (add a blank line) and run it again. Then change a function body and run it again.
+			</li>
+			<li>
+				Run <code>blood check</code> from <em>outside</em> any project directory — say, from <code>/tmp</code>. Note that it exits with status <code>2</code>, not <code>1</code>. Then try <code>blood --json check</code> from there and read the JSON.
+			</li>
+			<li>
+				Run <code>blood map --sig 'std.text.*'</code>. This prints every public signature in <code>std.text</code>. This command, and <code>blood show --docs <var>SYM</var></code>, are how you explore Blood’s standard library — there is no separate documentation website to go to.
+			</li>
+			<li>
+				Run <code>blood pkg search</code> with no query. It works offline and lists the entire first-party package catalog. Note how much is in there.
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Why was <code>blood build</code> so much slower than <code>blood check</code>?</dt>
+			<dd>
+				<p>
+					Because they do different amounts of work, and this is Blood’s most-discussed weak spot.
+				</p>
+				<p>
+					<code>check</code> runs against the incremental store and only re-checks what changed — the project reports about <strong>0.2 seconds</strong> for a one-line change in its own 3.6 million lines.
+					<code>build</code> goes through <strong>LLVM</strong> and produces machine code.
+					An outside measurement put a leaf-body edit at about <strong>9.5 seconds</strong> to a runnable program — roughly 13× slower than the equivalent Rust build.
+				</p>
+				<p>
+					The team has said it is working on replacing the LLVM backend. For now: live in <code>check</code> and <code>test</code>, and <code>build</code> when you have to.
+				</p>
+			</dd>
+			<dt>Does Blood phone home?</dt>
+			<dd>
+				<p>
+					No. The project is explicit: Blood sends no usage data and never checks for updates by itself.
+					There is a local command log at <code>~/.blood/calls.jsonl</code>, and it is <strong>off</strong> unless you set <code>BLOOD_CALLS</code>. Even when on, it is never sent anywhere.
+				</p>
+			</dd>
+			<dt>How do I update?</dt>
+			<dd>
+				<p>
+					<code>blood update</code> on macOS and Linux (it verifies checksums and refuses downgrades).
+					<code>blood update --check</code> tells you whether one is available: exit <code>0</code> means current, <code>1</code> means available, <code>2</code> means error.
+					On Windows, run the installer again.
+				</p>
+				<p>
+					Then migrate your project: <code>blood rewrite --to <var>X.Y.Z</var></code> previews the changes, and <code>--apply</code> writes them.
+					Given that Blood shipped ten releases in nine days, you will do this often.
+				</p>
+			</dd>
+			<dt>Can I pin a compiler version?</dt>
+			<dd>
+				<p>
+					Yes, and you should. Put <code>toolchain: "0.0.28"</code> (no <code>v</code>) in <code>workspace.blood</code>, or in a standalone <code>package.blood</code>.
+					<code>blood</code> searches upward for it, switches before loading, and prompts before downloading.
+					<code>blood toolchain use <var>X.Y.Z</var></code> writes the pin for you.
+				</p>
+			</dd>
+			<dt>The install failed and I don’t want to debug a shell script.</dt>
+			<dd>
+				<p>
+					Download the archive for your platform directly from
+					<a href="https://github.com/anomalyco/blood/releases">GitHub Releases</a>,
+					verify it against <code>SHA256SUMS.txt</code>, and extract it somewhere on your <code>PATH</code> —
+					keeping <code>blood</code> and <code>std-store</code> together.
+					The <code>SKILL.md</code> in the repository has a careful manual-install script if you want one.
+				</p>
+			</dd>
+			<dt>Do I need an editor plugin?</dt>
+			<dd>
+				<p>
+					Not for this course. If you want one, <code>blood lsp</code> is the language server, and the repository’s <code>editors/</code> folder has setup for VS Code, Zed, Neovim and Sublime Text.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-01-a-good-first-program/" rel="next">Exercise 1: A Good First Program →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
