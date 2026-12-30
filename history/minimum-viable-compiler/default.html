@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>“A Minimum Viable Compiler” — December 29, 2026</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="history" />
+<meta name="category" content="kit langton" />
+<meta name="category" content="llvm" />
+<meta name="category" content="roadmap" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">“A Minimum Viable Compiler”</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">“A Minimum Viable Compiler”</h1>
+			<p>
+				December 29, 2026 — Langton says the public compiler is not the point
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		One week after <a href="../version-0-0-19/">shipping</a>, on <time datetime="2026-12-29">December 29, 2026</time>, <strong>Kit Langton</strong> wrote that:
+	</p>
+	<ul>
+		<li>the public compiler is a <strong>“minimum viable compiler”</strong>;</li>
+		<li>the language is <strong>“nowhere near its final form”</strong>;</li>
+		<li>and the team is working on <strong>replacing the LLVM backend</strong>.</li>
+	</ul>
+	<p>
+		This is a short post that changes how to read everything else.
+	</p>
+	<section>
+		<h1>Why Replacing LLVM Is The Interesting Part</h1>
+		<p>
+			Release builds of <a href="../../">Blood</a> currently go through <strong>LLVM</strong>.
+			That is the ordinary choice, and it is why Blood’s <em>generated code</em> is competitive at all this early — LLVM is doing the optimisation.
+		</p>
+		<p>
+			It is also, almost certainly, the reason for the one number that embarrasses the project.
+			Blood’s <code>blood check</code> is extraordinarily fast — about <strong>0.2 seconds</strong> for a one-line change in 3.6 million lines.
+			Its <code>blood build</code> is not: a leaf-body edit to a runnable program has been clocked around <strong>9.5 seconds</strong>, roughly <strong>13× slower than Rust</strong>.
+		</p>
+		<p>
+			A project whose entire origin story is <a href="../the-rust-compiler/">“the loop got too slow”</a> is going to find a 9.5-second build intolerable.
+			So the roadmap item is not a surprise — it is the next step of the same argument.
+		</p>
+		<p>
+			It is also a reminder about what the benchmark table does and does not show.
+			The runtime numbers on the homepage are, substantially, <strong>LLVM’s numbers</strong> plus hand-written <abbr title="Single Instruction, Multiple Data">SIMD</abbr>.
+			That was the point a Hacker News commenter made when he read the search code as model-written intrinsics rather than as a property of the language.
+			Replacing LLVM will be the first real test of Blood’s own code generation.
+		</p>
+	</section>
+	<section>
+		<h1>What “Not Final” Means For You</h1>
+		<p>
+			Taken together with the README, the practical reading is:
+		</p>
+		<dl>
+			<dt>The syntax will move.</dt>
+			<dd>
+				<p>
+					The skill document is already explicit that its snapshot matches one version (<code>v0.0.28</code> at the time of writing), and the “Prefer / Avoid” table is full of forms that <em>used</em> to be the right way to write something — <code>let mut</code>, <code>recur(..)</code>, <code>region { .. }</code>, <code>copy struct</code>, pipe-style closures.
+					All of those are now refused or discouraged, and they were current within the last month.
+				</p>
+			</dd>
+			<dt>The ownership rules will move.</dt>
+			<dd>
+				<p>
+					<a href="../first-advisories/">Five high-severity soundness bugs</a> in the first week, and a <em>regression</em> in 0.0.25 where the checker rejected valid code.
+					The checker is actively being rewritten underneath you.
+				</p>
+			</dd>
+			<dt>The visibility rules are explicitly unfinished.</dt>
+			<dd>
+				<p>
+					The language reference says in so many words that bare items “still parse as public,” with package-private items and <code>(pkg, ns)</code>-private fields <em>planned</em>.
+					Writing <code>pub</code> and <code>priv</code> today is partly about preparing for a rule that does not exist yet.
+				</p>
+			</dd>
+			<dt>There is tooling for all of this.</dt>
+			<dd>
+				<p>
+					<code>blood rewrite --to X.Y.Z --from A.B.C</code>, <code>UPGRADE.md</code> and <code>api-diff.txt</code> on every release, and <code>toolchain:</code> pinning in <code>workspace.blood</code>.
+					Use them. (See <a href="../the-release-run/">Ten Releases in Nine Days</a>.)
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>The Honest Summary</h1>
+		<p>
+			Blood in December 2026 is a <strong>demonstration</strong>, published early and loudly, of a set of ideas that mostly are not new — content-addressed definitions from Unison, algebraic effects from Koka, ownership from Rust, metaprogramming from Zig — assembled unusually fast and wired to an unusually complete standard library.
+		</p>
+		<p>
+			What is genuinely novel is not any single feature.
+			It is the <em>combination</em>, and the bet that the combination makes a loop tight enough for agents and humans to work in.
+			That bet is not settled, and the author says so.
+		</p>
+		<p>
+			Which is a better position than most new languages are in at two months old, and a much worse one than the benchmark table implies.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li>Kit Langton, post on X, December 29, 2026.</li>
+			<li><code>anomalyco/blood</code>, <code>README.md</code> and <code>skills/blood/SKILL.md</code>.</li>
+			<li>Hacker News, “The Blood programming language”, December 22, 2026.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../power-in-the-blood/">“Power in the Blood”</a></li>
+			<li><a href="../the-release-run/">Ten Releases in Nine Days</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
