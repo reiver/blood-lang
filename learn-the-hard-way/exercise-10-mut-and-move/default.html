@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 10: mut and move — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="borrowing" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="move" />
+<meta name="category" content="mut" />
+<meta name="category" content="ownership" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 10</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 10: <code>mut</code> and <code>move</code></h1>
+			<p>
+				three parameter modes, written twice — once at the function, once at the call
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		This is the exercise that everything after it depends on.
+		If you take one idea away from this course, take this one.
+	</p>
+	<figure>
+		<pre><code>
+namespace modes
+
+pub struct Counter { n: u64 }
+
+/// Read borrow. The default. Cannot write, cannot keep.
+pub fn peek(c: Counter) -&gt; u64 { c.n }
+
+/// Exclusive borrow. May write. Caller keeps it afterwards.
+pub fn bump(mut c: Counter) { c.n += 1 }
+
+/// Takes ownership. Caller does not keep it.
+pub fn consume(move c: Counter) -&gt; u64 { c.n }
+
+pub fn demo() -&gt; u64 {
+    let c = Counter { n: 0 }
+    bump(mut c)
+    bump(mut c)
+    assert peek(c) == 2
+    consume(move c)
+}
+
+test "the three modes" {
+    assert demo() == 2
+}
+
+test "dot calls supply mut themselves" {
+    let v: Vec&lt;u64&gt; = []
+    v.push(1)          // not v.push(mut v, 1)
+    v.push(2)
+    assert v.len() == 2
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Three Modes</h1>
+		<dl>
+			<dt><code>x: T</code> — read borrow</dt>
+			<dd>
+				<p>
+					<strong>This is the default</strong>, and it is the thing that surprises people.
+					A parameter is a <em>borrow</em>, not a copy and not a move, unless it says otherwise.
+				</p>
+				<p>
+					You may read it. You may not write to it (<code>cannot_mutate_immutable_borrow</code>).
+					You may not move out of it (<code>moved_read_param</code>).
+					The caller still owns it afterwards.
+				</p>
+			</dd>
+			<dt><code>mut x: T</code> — exclusive borrow</dt>
+			<dd>
+				<p>
+					You may write through it. The caller still owns it afterwards and sees the changes.
+					Exactly one <code>mut</code> borrow of a place may be live at a time.
+				</p>
+			</dd>
+			<dt><code>move x: T</code> — ownership transfer</dt>
+			<dd>
+				<p>
+					The value is yours. The caller cannot use it again (<code>use_after_move</code>) until they reassign it.
+					This is what sinks take: <code>Vec.push</code>, <code>Map.insert</code>, <code>Box.new</code>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>You Write The Mode Twice</h1>
+		<p>
+			This is the part that is genuinely different from Rust, and the part people find either delightful or tedious.
+		</p>
+		<figure>
+			<pre><code>
+pub fn bump(mut c: Counter) { c.n += 1 }
+
+bump(mut c)     // and again here
+			</code></pre>
+		</figure>
+		<p>
+			Rust writes <code>&amp;mut</code> at the <em>type</em>. Blood writes <code>mut</code> at the <em>parameter</em> and again at the <em>argument</em>.
+		</p>
+		<p>
+			The payoff is that at a call site you can see, without looking anything up, which arguments might be modified and which are being given away:
+		</p>
+		<figure>
+			<pre><code>
+merge(mut target, source, move extras)
+			</code></pre>
+		</figure>
+		<p>
+			You know immediately: <code>target</code> changes, <code>source</code> does not, <code>extras</code> is gone.
+			No type signature required. That is a real readability win, and it is the reason for the extra typing.
+		</p>
+		<p>
+			<strong>The one exception:</strong> a dot call supplies the receiver’s <code>mut</code> itself.
+			Write <code>v.push(x)</code>, never <code>v.push(mut v, x)</code>, and never <code>Vec.push(mut v, x)</code> when the dot form is available.
+		</p>
+	</section>
+	<section>
+		<h1>The Rules That Bite</h1>
+		<section>
+			<h1>You cannot move out of a read parameter</h1>
+			<figure>
+				<pre><code>
+pub fn take_name(u: User) -&gt; str { u.name }   // moved_read_param
+				</code></pre>
+			</figure>
+			<p>
+				<code>u</code> is borrowed; <code>u.name</code> owns heap storage; returning it would hand out something you do not own.
+			</p>
+			<p>
+				Three fixes, in order of preference:
+			</p>
+			<ol>
+				<li>Return a <strong>view</strong>: <code>-&gt; view str { u.name }</code>. No copy. The caller must keep <code>u</code> alive.</li>
+				<li>Take it by <strong><code>move</code></strong>: <code>fn take_name(move u: User) -&gt; str { u.name }</code>.</li>
+				<li><strong>Clone</strong> it: <code>u.name.clone()</code>. The expensive one. Do this last.</li>
+			</ol>
+		</section>
+		<section>
+			<h1>A moved value is gone until reassigned</h1>
+			<figure>
+				<pre><code>
+let c = Counter { n: 1 }
+consume(move c)
+peek(c)             // use_after_move
+				</code></pre>
+			</figure>
+			<p>
+				A <em>field</em> can move out on its own, leaving the rest of the struct usable — but you must refill it before using the whole struct again.
+			</p>
+		</section>
+		<section>
+			<h1>Argument evaluation order is specified, and you should not rely on it</h1>
+			<p>
+				A direct <code>mut</code> argument in position 0 evaluates first, so <code>v.push(v.len())</code> works.
+				Other arguments reserve their places (<code>call_aliases</code>, <code>aliased_call_arguments</code>).
+			</p>
+			<p>
+				But note the <strong>known bug</strong> that Blood disclosed in its own 0.0.19 release notes: in <code>f(p, g(mut p))</code>, <code>f</code> could receive <code>p</code> <em>after</em> <code>g</code> changed it.
+				Do not write that. Bind first:
+			</p>
+			<figure>
+				<pre><code>
+let snapshot = p.clone()
+let r = g(mut p)
+f(snapshot, r)
+				</code></pre>
+			</figure>
+		</section>
+		<section>
+			<h1>A temporary can move something you did not expect</h1>
+			<figure>
+				<pre><code>
+total([r])      // moves r, even though total takes [T]
+				</code></pre>
+			</figure>
+			<p>
+				<code>[r]</code> builds an owned <code>[T; 1]</code> temporary first, and <em>then</em> borrows it as <code>[T]</code>. Building the temporary moves <code>r</code>, unless <code>r</code> is <code>Copy</code>.
+			</p>
+		</section>
+		<section>
+			<h1>A <code>mut</code> place must be full at statement boundaries</h1>
+			<p>
+				You cannot leave a <code>mut</code> place empty between statements (<code>mut_place_empty</code>).
+				When you need to take something out and put something back, use the swap helpers:
+			</p>
+			<figure>
+				<pre><code>
+let old = std.mem.take(mut x)
+let old = std.mem.replace(mut x, move new)
+let old = std.Vec.take(mut v, i)
+let old = std.Vec.replace(mut v, i, move new)
+				</code></pre>
+			</figure>
+			<p>
+				There is <strong>no <code>move v[i]</code></strong>. Those four functions are how you get an owned value out of a collection slot.
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>How To Choose</h1>
+		<p>
+			Work down this list and stop at the first one that works. Blood’s documentation calls it the <strong>clone ladder</strong>:
+		</p>
+		<ol>
+			<li><strong>Borrow.</strong> Plain parameter, <code>view</code>, <code>get_view</code>, <code>view_of</code>. Costs nothing.</li>
+			<li><strong><code>move</code> into a single-caller sink.</strong> Also costs nothing — a local’s last use moves it for free.</li>
+			<li><strong><code>.to_owned()</code> / <code>.to_vec()</code></strong> to own what a view shows.</li>
+			<li><strong><code>.clone()</code></strong> to duplicate an owner. Only when there genuinely must be two owners.</li>
+		</ol>
+		<p>
+			And the rule underneath all of it: <em>never copy a read-only view “just in case.”</em>
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Remove <code>mut</code> from <code>bump</code>’s parameter but keep it at the call site. Read the error. Then the other way round.</li>
+			<li>Write <code>fn take(u: Counter) -&gt; Counter { u }</code> and read <code>moved_read_param</code>. Fix it three ways (view, <code>move</code>, <code>.clone()</code>).</li>
+			<li>Call <code>consume(move c)</code> and then <code>peek(c)</code>. Read <code>use_after_move</code>. Then reassign <code>c</code> and try again.</li>
+			<li>Write <code>bump(c)</code> without <code>mut</code>. The error should tell you exactly what to add.</li>
+			<li>Write a function taking two <code>mut</code> parameters and call it with the same variable twice. Read what the compiler says about aliasing.</li>
+			<li>Write <code>v.push(v.len())</code> and confirm it compiles. Then write <code>f(v, g(mut v))</code> and think carefully about why the release notes warn about it.</li>
+			<li>Make a struct with two <code>str</code> fields. Move one field out, use the other, then try to use the whole struct. Then refill the moved field and try again.</li>
+			<li>Try <code>let x = move v[0]</code>. Read the refusal. Replace it with <code>std.Vec.take(mut v, 0)</code>.</li>
+			<li>Pass a non-<code>Copy</code> value as <code>total([r])</code> and then use <code>r</code>. Understand the temporary.</li>
+			<li>Put <code>@derive(Copy)</code> on <code>Counter</code>. Now how many of the above errors disappear? Why?</li>
+			<li>Write a function that takes <code>move</code> and does not use the value. Does it compile? Now make the type <code>linear</code> and try again.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Why is the default a borrow instead of a move?</dt>
+			<dd>
+				<p>
+					Because borrowing is free and correct most of the time, and because it makes the <em>exceptional</em> cases visible.
+					In a Blood call site, the arguments with no marker are the boring ones.
+				</p>
+			</dd>
+			<dt>Isn’t writing <code>mut</code> twice just noise?</dt>
+			<dd>
+				<p>
+					It is a trade. You type four extra characters per call; in exchange, every reader of that call site learns what it does to its arguments without opening another file.
+					Blood is a language designed with a lot of code-reading in mind — by humans and by agents — and that bias shows up here.
+				</p>
+			</dd>
+			<dt>What is <code>Copy</code> doing to this?</dt>
+			<dd>
+				<p>
+					A <code>@derive(Copy)</code> type is copied bitwise, so none of the move rules apply to it.
+					Numbers, booleans and small plain-data structs should be <code>Copy</code>. Anything owning heap storage cannot be.
+				</p>
+			</dd>
+			<dt>Can a layer capture a <code>mut</code> borrow?</dt>
+			<dd>
+				<p>
+					No — <code>layer_captures_borrow</code>. A layer takes <code>view</code> or <code>move</code> state. (<a href="../exercise-17-services/">Exercise 17</a>.)
+				</p>
+			</dd>
+			<dt>What about closures?</dt>
+			<dd>
+				<p>
+					Closure parameters default to read borrows too.
+					An unannotated binder inherits <code>mut</code> when the expected parameter is <code>mut</code>; <code>move</code> always stays explicit;
+					and an explicitly annotated <code>{ x: T =&gt; … }</code> stays immutable unless you write <code>{ mut x: T =&gt; … }</code>.
+				</p>
+			</dd>
+			<dt>Is a last use really free?</dt>
+			<dd>
+				<p>
+					Yes — a local’s last use moves it with no copy. This is why structuring code so that values flow forwards, rather than being read repeatedly, tends to be both clearer and faster in Blood.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-09-loops/" rel="prev">← Exercise 9: Loops</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-11-ownership-without-lifetimes/" rel="next">Exercise 11: Ownership Without Lifetimes →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
