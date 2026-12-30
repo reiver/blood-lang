@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Blood (Programming Language): A Developers' Guide</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="anomaly" />
+<meta name="category" content="blood" />
+<meta name="category" content="blood-lang" />
+<meta name="category" content="compiler" />
+<meta name="category" content="effect system" />
+<meta name="category" content="memory safety" />
+<meta name="category" content="ownership" />
+<meta name="category" content="programming language" />
+<meta name="category" content="systems programming" />
+<meta name="category" content="webassembly" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="./" aria-current="page">Blood</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Blood</h1>
+			<p>
+				the new memory-safe systems programming language from Anomaly — no garbage collector, no lifetime annotations, typed effects, and a self-hosting compiler
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<strong>Blood</strong> is a <em>general-purpose</em> <strong>programming language</strong> that compiles to <em>native machine code</em> and to <strong>WebAssembly</strong>.
+	</p>
+	<p>
+		<strong>Blood</strong> was designed by <strong>Kit Langton</strong>, and is developed by <strong>Anomaly</strong> — the company behind the <strong>OpenCode</strong> coding agent.
+		<abbr title="Kit Langton">Langton</abbr> announced it on <time datetime="2026-11-07">November 7, 2026</time>.
+		The first public compiler — version <code>0.0.19</code> — was released on <time datetime="2026-12-22">December 22, 2026</time>, under the <strong>MIT license</strong>.
+	</p>
+	<p>
+		(See <a href="history/">the history of the Blood programming language</a>.)
+	</p>
+	<p>
+		<strong>Blood</strong>’s own one-line description of itself is:
+	</p>
+	<blockquote>
+		<p>
+			A stupidly fast language for building anything.
+		</p>
+	</blockquote>
+	<aside>
+		<p>
+			<strong>Warning:</strong>
+			At the time of writing, <strong>Blood</strong> is <em>early pre-alpha</em>.
+			The project itself says there is <strong>no backward compatibility before 1.0</strong>, that the ownership checker <em>“still accepts some unsafe programs”</em>, and that its cryptography and <abbr title="Transport Layer Security">TLS</abbr> code is <strong>unaudited</strong> and should not be used in production.
+		</p>
+	</aside>
+	<section>
+		<h1>Hello, World!</h1>
+		<p>
+			Here is a complete <strong>Blood</strong> program — a function, a program entry point, and a test — all in one file:
+		</p>
+		<figure>
+			<pre><code>
+namespace hello
+
+pub fn greet(name: str) -&gt; str {
+    "hello, $name"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${greet("world")}\n")?
+}
+
+test "greets" {
+    assert greet("blood") == "hello, blood"
+}
+			</code></pre>
+		</figure>
+		<p>
+			Even in something this short, four things are already unusual:
+		</p>
+		<ul>
+			<li>
+				There are <strong>no imports</strong>.
+				A <strong>Blood</strong> file declares a <code>namespace</code>, and everything else is named by its full dotted path (<code>std.sys.Stdio.write_out</code>).
+			</li>
+			<li>
+				The function says <code>needs { std.sys.Stdio }</code>.
+				That is <strong>Blood</strong>’s <em>effect system</em>: a function must <em>declare</em> the outside world it touches.
+			</li>
+			<li>
+				The function says <code>fails { std.sys.IoError }</code>, and the <code>?</code> passes that failure up.
+				<strong>Blood</strong> separates <em>failures</em> (declared, recoverable) from <em>traps</em> (bugs, which abort).
+			</li>
+			<li>
+				The <code>test</code> lives <em>beside</em> the code it tests, in the same file.
+			</li>
+		</ul>
+	</section>
+	<section>
+		<h1>The Big Ideas</h1>
+		<p>
+			<strong>Blood</strong> is not one idea.
+			It is a bundle of about six, and it is worth naming them separately, because you can like some and dislike others.
+		</p>
+		<section>
+			<h1>1. Ownership Without Lifetimes</h1>
+			<p>
+				<strong>Blood</strong> is memory-safe, and has <strong>no garbage collector</strong>.
+				Like <strong>Rust</strong>, it checks <em>ownership</em> at compile time.
+				<em>Unlike</em> <strong>Rust</strong>, it has <strong>no lifetime parameters</strong>.
+			</p>
+			<p>
+				This is the comparison the project itself likes to make:
+			</p>
+			<figure>
+				<pre><code>
+// Blood
+fn longer(x: str, y: str) -&gt; view str {
+    if x.len() &gt;= y.len() { x } else { y }
+}
+			</code></pre>
+			</figure>
+			<figure>
+				<pre><code>
+// Rust
+fn longer&lt;'a&gt;(x: &amp;'a str, y: &amp;'a str) -&gt; &amp;'a str {
+    if x.len() &gt;= y.len() { x } else { y }
+}
+			</code></pre>
+			</figure>
+			<p>
+				The <strong>Blood</strong> compiler works out, by itself, where a borrowed <code>view</code> came from — it calls these its <em>origins</em> — and refuses to let you move or free the thing it borrows while the view is still alive.
+			</p>
+			<p>
+				Instead of reference counting, <strong>Blood</strong> uses what it calls <strong>Zero-RC</strong> buffers.
+				On a 64-bit machine, a <code>buf&lt;T&gt;</code> (which is what a <code>Vec</code> wraps) is a 24-byte <code>{ ptr, len, cap }</code> value.
+				A <code>str</code> is also 24 bytes, and stores up to 23 bytes <em>inline</em>, with no heap allocation at all.
+				A <code>Box&lt;T&gt;</code> is 8 bytes.
+				There is no hidden refcount and no copy-on-write.
+			</p>
+			<p>
+				(See <a href="learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Exercise 11: Ownership Without Lifetimes</a>.)
+			</p>
+		</section>
+		<section>
+			<h1>2. Typed Effects</h1>
+			<p>
+				A <strong>Blood</strong> function declares <em>what it needs from the outside world</em>:
+			</p>
+			<figure>
+				<pre><code>
+fn page_size() -&gt; u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("page_size.txt") ?? ""
+    std.num.parse_u64(text.trim()) ?? 25
+}
+			</code></pre>
+			</figure>
+			<p>
+				Those things — the file system, the clock, the network, standard output — are called <strong>services</strong>.
+				At the top of the program (in <code>main</code>, or in a test) you <code>provide</code> an implementation, which <strong>Blood</strong> calls a <strong>layer</strong>:
+			</p>
+			<figure>
+				<pre><code>
+test "read the page size from a file" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("page_size.txt", "50\n")?
+        assert page_size() == 50
+    }
+}
+			</code></pre>
+			</figure>
+			<p>
+				That test never touches your disk.
+				<code>std.sys.MemFs</code> is an in-memory file system, swapped in for the real one.
+				No mocking library, no dependency-injection framework, no monkey-patching — and the compiler resolves the service calls at <em>compile time</em>, so there is no dynamic dispatch to pay for.
+			</p>
+			<p>
+				(See <a href="learn-the-hard-way/exercise-17-services/">Exercise 17: Services</a>.)
+			</p>
+		</section>
+		<section>
+			<h1>3. Incremental Everything</h1>
+			<p>
+				<strong>Blood</strong> keeps its work in a <strong>store</strong>, keyed by the <em>meaning</em> of each definition rather than by file.
+				This idea comes from <strong>Unison</strong>, which Kit Langton has called the “first idea and the primary motivation” for <strong>Blood</strong>.
+			</p>
+			<p>
+				The payoff is that <code>blood check</code> reuses earlier results, and <code>blood test</code> <em>skips tests whose results cannot have changed</em>.
+				The project reports that, in <strong>Blood</strong>’s own 3.6 million lines, checking a one-line change to a compiler function took about <strong>0.2 seconds</strong>.
+			</p>
+			<p>
+				Note the careful wording: that is <code>blood check</code>, not a full build.
+				Producing a runnable program from a leaf-body edit has been clocked at around <strong>9.5 seconds</strong> — roughly 13 times <em>slower</em> than the equivalent <strong>Rust</strong> build.
+			</p>
+		</section>
+		<section>
+			<h1>4. Testing and Verification In The Box</h1>
+			<p>
+				<strong>Blood</strong> ships three levels of testing in the language itself:
+			</p>
+			<dl>
+				<dt>Example tests</dt>
+				<dd>
+					<p>
+						<code>test "name" { assert … }</code>, written beside the code.
+					</p>
+				</dd>
+				<dt>Property tests</dt>
+				<dd>
+					<p>
+						A test that takes <code>(seed: u64, mut random: std.Tape)</code> runs on generated input, and <em>shrinks</em> a failure down to a small example.
+						A failing run prints a <code>bt1_</code> token you can replay exactly with <code>blood test --replay</code>.
+					</p>
+				</dd>
+				<dt>Model checking</dt>
+				<dd>
+					<p>
+						The <code>verify</code> package explores <em>every reachable state</em> of a finite model, and when a rule breaks it reports the <em>shortest</em> path to the breakage.
+					</p>
+				</dd>
+			</dl>
+			<p>
+				(See <a href="learn-the-hard-way/exercise-21-property-testing/">Exercise 21</a> and <a href="learn-the-hard-way/exercise-22-model-checking/">Exercise 22</a>.)
+			</p>
+		</section>
+		<section>
+			<h1>5. Structured Concurrency</h1>
+			<p>
+				A <code>scope</code> waits for all of its tasks before it returns.
+				<code>all</code> runs tasks together and cancels the rest if one fails.
+				<code>race</code> takes the first result and cancels — and <em>waits for</em> — the others.
+			</p>
+			<figure>
+				<pre><code>
+test "the faster replica responds first" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let source = race {
+            { std.tasks.sleep(std.time.millis(40))?; "primary" },
+            { std.tasks.sleep(std.time.millis(10))?; "replica" },
+        }
+        assert source == "replica"
+    }
+}
+			</code></pre>
+			</figure>
+			<p>
+				Note that the test is <em>deterministic</em>.
+				<code>std.tasks.Tasks.Deterministic</code> is a layer, so the same swap-the-world trick that replaced the file system also replaces the scheduler and the clock.
+			</p>
+			<p>
+				(See <a href="learn-the-hard-way/exercise-23-structured-concurrency/">Exercise 23: Structured Concurrency</a>.)
+			</p>
+		</section>
+		<section>
+			<h1>6. Compile-Time Code Generation</h1>
+			<p>
+				<code>@derive</code> calls a <strong>Blood</strong> function during compilation, which generates code.
+				It is used for far more than <code>Eq</code> and <code>Show</code>:
+			</p>
+			<figure>
+				<pre><code>
+@derive(std.Json, Eq, Show)
+struct User { id: i64, name: str }
+
+@derive(http.Api)
+service Users {
+    @http.get(path: "/users/{id}")
+    fn get(id: i64) -&gt; User
+}
+			</code></pre>
+			</figure>
+			<p>
+				One definition generates both an <abbr title="Hypertext Transfer Protocol">HTTP</abbr> router <em>and</em> a client.
+				Other derives generate command-line argument parsing (<code>cli.Command</code>), struct-of-arrays layouts (<code>std.SoA</code>), <abbr title="Structured Query Language">SQL</abbr> row mapping (<code>sql.Row</code>), and C <abbr title="Application Binary Interface">ABI</abbr> declarations (<code>abi.C</code>).
+			</p>
+			<p>
+				(See <a href="learn-the-hard-way/exercise-20-derives/">Exercise 20: Derives</a>.)
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>What Blood Does <em>Not</em> Have</h1>
+		<p>
+			This list is as useful as the feature list, and the project publishes it honestly.
+		</p>
+		<ul>
+			<li><strong>No garbage collector.</strong></li>
+			<li><strong>No lifetime annotations.</strong></li>
+			<li><strong>No imports.</strong> Only <code>@prelude</code> items (<code>Vec</code>, <code>Option</code>, <code>Result</code>, <code>Map</code>, <code>Set</code>, <code>Box</code>, <code>Eq</code>, <code>Ordering</code>, <code>NotFound</code>, …) are written bare; everything else is a full dotted path.</li>
+			<li><strong>No <code>dyn</code></strong>, no trait objects, no associated types, and no generic trait methods. Use an <code>enum</code>, a bounded <code>&lt;T: Trait&gt;</code>, or a <code>service</code> with one <code>layer</code> per case.</li>
+			<li><strong>No <code>as</code> casts.</strong> Write <code>x.to_u64()</code>, <code>x.to_i64()</code>, <code>x.to_u8()</code>.</li>
+			<li><strong>No operator overloading</strong> except <code>==</code>/<code>!=</code> (via <code>std.Eq</code>) and <code>&lt; &lt;= &gt; &gt;=</code> (via <code>std.Ord</code>). Arithmetic is built in.</li>
+			<li><strong>No <code>+</code> on strings.</strong> Use interpolation, or <code>s.push(t)</code>.</li>
+			<li><strong>No <code>/* */</code> comments.</strong> Only <code>//</code> and <code>///</code>.</li>
+			<li><strong>No <code>Map.iter()</code> or <code>Vec.iter()</code>.</strong> Use <code>for_each</code>, or <code>map</code>/<code>filter</code>/<code>fold</code>.</li>
+			<li><strong>No <code>String</code>/<code>Substring</code> split.</strong> There is <code>str</code>, and there is <code>std.bytes.Bytes</code>.</li>
+			<li><strong>No guaranteed tail calls.</strong> Use <code>loop</code> with <code>continue(…)</code>.</li>
+			<li><strong>No capturing closures that can be stored.</strong> A capturing closure goes straight into a call; only a non-capturing one can be stored as <code>fn(T) -&gt; R</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>Status</h1>
+		<p>
+			As of <time datetime="2026-12-30">December 30, 2026</time>:
+		</p>
+		<ul>
+			<li>Latest release: <code>v0.0.28</code>.</li>
+			<li>Ten releases shipped in the nine days since the first public one.</li>
+			<li>The compiler and standard library are <strong>self-hosting</strong> — both are written in <strong>Blood</strong>.</li>
+			<li>Release builds go through <strong>LLVM</strong>. The team has said it is working on replacing that backend.</li>
+			<li>Prebuilt compilers: macOS 15+ on Apple Silicon, Linux x86-64, Linux arm64. Windows 10/11 x86-64 is <em>experimental</em>.</li>
+			<li>Sixteen security advisories have been published, several of them <em>high-severity use-after-free in safe code</em>.</li>
+			<li>The project takes bug reports, but <strong>not outside pull requests</strong>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>The <code>blood</code> Command</h1>
+		<p>
+			<strong>Blood</strong> ships one binary that does everything.
+			The ones you will use every day:
+		</p>
+		<dl>
+			<dt><code>blood new <var>PATH</var></code></dt>
+			<dd><p>Start a project. <code>--lib</code> for a library, <code>--workspace</code> for a workspace.</p></dd>
+			<dt><code>blood check</code></dt>
+			<dd><p>Type-check, incrementally. This is the fast one.</p></dd>
+			<dt><code>blood test</code></dt>
+			<dd><p>Run the tests that could have been affected. Never edits files (unless you pass <code>--update</code>).</p></dd>
+			<dt><code>blood lint</code></dt>
+			<dd><p>Lint. <code>--fix</code> applies fixes; <code>--dead</code> finds unreachable code.</p></dd>
+			<dt><code>blood build <var>ENTRY</var></code></dt>
+			<dd><p>Build a binary. <code>--target</code> cross-compiles; <code>--emit</code> picks the artifact kind.</p></dd>
+			<dt><code>blood run</code></dt>
+			<dd><p>Build and run. Can also run a single <code>std</code>-only script file.</p></dd>
+			<dt><code>blood guide <var>TOPIC</var></code></dt>
+			<dd><p>Print an offline reference card. Works outside a project.</p></dd>
+			<dt><code>blood show --docs <var>SYM</var></code> and <code>blood map --sig '<var>GLOB</var>'</code></dt>
+			<dd><p>Look up one definition, or every signature matching a pattern. This is how you explore the standard library.</p></dd>
+			<dt><code>blood pkg search</code> / <code>add</code> / <code>remove</code> / <code>why</code></dt>
+			<dd><p>Packages. The catalog search works offline.</p></dd>
+			<dt><code>blood bench</code> and <code>blood profile</code></dt>
+			<dd><p>Measure.</p></dd>
+			<dt><code>blood lsp</code></dt>
+			<dd><p>The language server. Editor setup exists for VS Code, Zed, Neovim and Sublime Text.</p></dd>
+			<dt><code>blood rewrite --to <var>X.Y.Z</var></code></dt>
+			<dd><p>Migrate a project across releases. Preview by default; add <code>--apply</code> to write.</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Batteries Included</h1>
+		<p>
+			An unusual amount of library lives in the same repository as the compiler.
+			Everything here is first-party:
+		</p>
+		<dl>
+			<dt>Apps and terminals</dt>
+			<dd><p><code>ui</code> (native <abbr title="Graphical User Interface">GUI</abbr>, drawn on the <abbr title="Graphics Processing Unit">GPU</abbr>), <code>tui</code>, <code>terminal</code>, <code>vt</code>, <code>motion</code></p></dd>
+			<dt>Databases</dt>
+			<dd><p><code>sql</code>, <code>bsqlite</code> (a SQLite implementation written in Blood), <code>pg</code>, <code>redis</code>, <code>kv</code></p></dd>
+			<dt>Networking and monitoring</dt>
+			<dd><p><code>http</code>, <code>grpc</code>, <code>jsonrpc</code>, <code>otel</code>, <code>metrics</code>, <code>quic</code>, <code>mcp</code></p></dd>
+			<dt>Cryptography and <abbr title="Transport Layer Security">TLS</abbr></dt>
+			<dd><p><code>crypto</code>, <code>crypto.awslc</code>, <code>tls</code>, <code>tls.awslc</code>, <code>jwt</code> — note that Blood picks <em>no</em> default backend, and that only the AWS-LC ones are audited upstream</p></dd>
+			<dt>Data formats</dt>
+			<dd><p><code>toml</code>, <code>yaml</code>, <code>csv</code>, <code>cbor</code>, <code>msgpack</code>, <code>proto</code>, <code>md</code>, <code>xml</code>, <code>pdf</code>, <code>svg</code>, <code>epub</code>, <code>semver</code>, <code>html</code></p></dd>
+			<dt>Compression and archives</dt>
+			<dd><p><code>std.compress</code> (deflate, gzip, zstd), <code>lz4</code>, <code>xz</code>, <code>snappy</code>, <code>brotli</code>, <code>zip</code>, <code>tar</code></p></dd>
+			<dt>Text</dt>
+			<dd><p><code>regex</code>, <code>diff</code>, <code>fuzzy</code>, <code>syntax</code>, <code>grammar</code>, <code>tree_sitter</code>, <code>ansi</code></p></dd>
+			<dt>Images, audio and math</dt>
+			<dd><p><code>image</code>, <code>audio</code>, <code>flac</code>, <code>color</code>, <code>math</code>, <code>blas</code>, <code>decimal</code>, <code>rational</code></p></dd>
+			<dt>Verification</dt>
+			<dd><p><code>verify</code> — property testing, model checking, linearizability checking</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Learn It</h1>
+		<p>
+			This site has a full course:
+			<a href="learn-the-hard-way/"><strong>Learn Blood The Hard Way</strong></a>
+			— twenty-seven exercises, starting from an empty terminal.
+		</p>
+	</section>
+	<section>
+		<h1>A Note On The Name</h1>
+		<p>
+			There is <em>another</em> programming language called <strong>Blood</strong>.
+			The repository <code>jkindrix/blood</code> is a separate, unrelated, one-person research compiler by <strong>Justin Kindrix</strong>, combining algebraic effects, Vale-style generational references, linear and affine types, multiple dispatch, and content-addressed code.
+		</p>
+		<p>
+			They are not the same project, and people <em>do</em> mix them up — including by quoting syntax from the wrong one.
+			This guide is about <strong>Anomaly</strong>’s <strong>Blood</strong>, at <code>anomalyco/blood</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Index</h1>
+		<section>
+			<h1>A</h1>
+			<ul>
+				<li><a href="history/">Anomaly (the company behind Blood)</a></li>
+				<li><a href="learn-the-hard-way/exercise-03-numbers-and-arithmetic/">Arithmetic</a></li>
+			</ul>
+		</section>
+		<!-- section>
+			<h1>B</h1>
+		</section -->
+		<section>
+			<h1>C</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-19-command-line-programs/">Command-Line Programs</a></li>
+				<li><a href="learn-the-hard-way/exercise-02-comments/">Comments</a></li>
+				<li><a href="learn-the-hard-way/exercise-23-structured-concurrency/">Concurrency</a></li>
+				<li><a href="learn-the-hard-way/exercise-24-refinement-types/">Contracts (<code>requires</code>, <code>ensures</code>)</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>D</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-16-defer-and-errdefer/"><code>defer</code> and <code>errdefer</code></a></li>
+				<li><a href="learn-the-hard-way/exercise-20-derives/">Derives (<code>@derive</code>)</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>E</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-17-services/">Effects (<code>needs</code>, <code>provide</code>)</a></li>
+				<li><a href="learn-the-hard-way/exercise-08-enums-and-pattern-matching/">Enums</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>F</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-15-failures/">Failures (<code>fails</code>, <code>fail</code>, <code>?</code>, <code>catch</code>)</a></li>
+				<li><a href="learn-the-hard-way/exercise-18-files/">Files</a></li>
+			</ul>
+		</section>
+		<!-- section>
+			<h1>G</h1>
+		</section -->
+		<section>
+			<h1>H</h1>
+			<ul>
+				<li><a href="history/">History of Blood</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>I</h1>
+			<ul>
+				<li><a href="history/influences/">Influences on Blood</a></li>
+			</ul>
+		</section>
+		<!-- section>
+			<h1>J</h1>
+		</section -->
+		<section>
+			<h1>K</h1>
+			<ul>
+				<li><a href="history/announcement/">Kit Langton (designer of Blood)</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>L</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/">Learn Blood The Hard Way</a></li>
+				<li><a href="learn-the-hard-way/exercise-25-linear-types/">Linear Types</a></li>
+				<li><a href="learn-the-hard-way/exercise-09-loops/">Loops</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>M</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-22-model-checking/">Model Checking</a></li>
+				<li><a href="learn-the-hard-way/exercise-10-mut-and-move/"><code>move</code></a></li>
+				<li><a href="learn-the-hard-way/exercise-10-mut-and-move/"><code>mut</code></a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>N</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-04-variables-and-names/">Namespaces</a></li>
+				<li><a href="learn-the-hard-way/exercise-17-services/"><code>needs</code></a></li>
+				<li><a href="learn-the-hard-way/exercise-03-numbers-and-arithmetic/">Numbers</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>O</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-14-option-and-default/"><code>Option</code></a></li>
+				<li><a href="learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Ownership</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>P</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-26-next-steps/">Packages</a></li>
+				<li><a href="learn-the-hard-way/exercise-08-enums-and-pattern-matching/">Pattern Matching</a></li>
+				<li><a href="learn-the-hard-way/exercise-21-property-testing/">Property Testing</a></li>
+				<li><a href="learn-the-hard-way/exercise-17-services/"><code>provide</code></a></li>
+			</ul>
+		</section>
+		<!-- section>
+			<h1>Q</h1>
+		</section -->
+		<section>
+			<h1>R</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-24-refinement-types/">Refinement Types (<code>where</code>)</a></li>
+				<li><a href="history/the-release-run/">Releases</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>S</h1>
+			<ul>
+				<li><a href="history/first-advisories/">Security Advisories</a></li>
+				<li><a href="learn-the-hard-way/exercise-17-services/">Services</a></li>
+				<li><a href="learn-the-hard-way/exercise-12-views-and-slices/">Slices</a></li>
+				<li><a href="learn-the-hard-way/exercise-05-strings-and-text/">Strings</a></li>
+				<li><a href="learn-the-hard-way/exercise-07-structs/">Structs</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>T</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-06-your-first-test/">Tests</a></li>
+				<li><a href="learn-the-hard-way/exercise-15-failures/">Traps (versus failures)</a></li>
+			</ul>
+		</section>
+		<!-- section>
+			<h1>U</h1>
+		</section -->
+		<section>
+			<h1>V</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-13-vec-map-and-set/"><code>Vec</code></a></li>
+				<li><a href="history/the-release-run/">Versions</a></li>
+				<li><a href="learn-the-hard-way/exercise-12-views-and-slices/">Views</a></li>
+			</ul>
+		</section>
+		<section>
+			<h1>W</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-00-the-setup/">WebAssembly</a></li>
+			</ul>
+		</section>
+		<!-- section>
+			<h1>X</h1>
+		</section -->
+		<!-- section>
+			<h1>Y</h1>
+		</section -->
+		<section>
+			<h1>Z</h1>
+			<ul>
+				<li><a href="learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Zero-RC buffers</a></li>
+			</ul>
+		</section>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="history/">History of the Blood Programming Language</a></li>
+			<li><a href="history/influences/">Influences on Blood</a></li>
+			<li><a href="learn-the-hard-way/">Learn Blood The Hard Way</a></li>
+		</ul>
+	</section>
+	<section>
+		<h1>Also See Also</h1>
+		<ul>
+			<li><a href="https://blood-lang.org/">blood-lang.org</a> — the official site</li>
+			<li><a href="https://github.com/anomalyco/blood">github.com/anomalyco/blood</a> — the source repository</li>
+			<li><a href="https://github.com/anomalyco/blood/blob/HEAD/skills/blood/SKILL.md">skills/blood/SKILL.md</a> — the densest single document about the language</li>
+			<li><a href="https://github.com/anomalyco/blood/blob/HEAD/docs/guide/README.md">docs/guide/</a> — the offline guide cards, also printable with <code>blood guide</code></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
