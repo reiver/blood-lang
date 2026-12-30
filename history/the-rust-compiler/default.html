@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>The Rust Compiler: How Blood Started</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="history" />
+<meta name="category" content="kit langton" />
+<meta name="category" content="rust" />
+<meta name="category" content="self-hosting" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">The Rust Compiler</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">The Rust Compiler</h1>
+			<p>
+				October – November 2026: the first Blood compiler was not written in Blood
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Every self-hosting language has a bootstrap story, and <a href="../../"><strong>Blood</strong></a>’s is short.
+	</p>
+	<p>
+		In the <a href="../power-in-the-blood/"><em>Happy Path Programming</em> interview</a> published on <time datetime="2026-12-25">December 25, 2026</time>, <strong>Kit Langton</strong> said he <em>thought</em> he had started the work on <strong>Halloween 2026</strong> — <time datetime="2026-10-31">October 31</time> — and that it had not yet been two months.
+		He also said he had <em>not</em> decided at the outset to self-host.
+	</p>
+	<p>
+		The first compiler was written in <strong>Rust</strong>.
+		By one account, relayed from a Joel Hooks interview, it took about <strong>twelve hours</strong> — written with agents.
+	</p>
+	<section>
+		<h1>Why It Was Thrown Away</h1>
+		<p>
+			On <time datetime="2026-12-22">December 22</time>, the day of the public release, Langton explained what happened to it.
+			The Rust compiler had “ground to a halt” after a couple of weeks.
+		</p>
+		<p>
+			Not because it was wrong. Because it was <em>slow to work on</em>.
+			The continuous-integration, compilation and testing loop had become too slow to iterate in.
+		</p>
+		<p>
+			This is the single most important fact about Blood’s design, and it is easy to skip past.
+			<strong>Blood’s features are not primarily aimed at the running program. They are aimed at the loop.</strong>
+		</p>
+		<ul>
+			<li>
+				<strong>Incremental checking against a content-addressed store</strong> — so that changing one function body does not re-check the world.
+			</li>
+			<li>
+				<strong>Test selection</strong> — so that <code>blood test</code> can skip tests whose results <em>cannot</em> have changed.
+			</li>
+			<li>
+				<strong>Declared effects</strong> (<code>needs</code>) — so that a test can swap out the file system and the clock without a mocking framework, and without I/O.
+			</li>
+			<li>
+				<strong>Tests beside the code</strong> — so there is one file to edit, not two.
+			</li>
+			<li>
+				<strong>One binary</strong> that checks, tests, lints, builds, benchmarks, profiles, formats, manages packages and serves <abbr title="Language Server Protocol">LSP</abbr> — so there is no toolchain to assemble.
+			</li>
+		</ul>
+		<p>
+			Self-hosting in Blood was, in Langton’s framing, the <em>demonstration</em>: if the language really did make the loop fast, then writing the compiler in it should prove that.
+		</p>
+	</section>
+	<section>
+		<h1>The Design That Was Abandoned First</h1>
+		<p>
+			There was an earlier dead end too, inside the language rather than the toolchain.
+		</p>
+		<p>
+			Langton has said he spent a few weeks on a design like <strong>Hylo</strong>’s — <em>mutable value semantics</em>, where values are copied rather than referenced and the compiler elides the copies.
+			He abandoned it after concluding that the automatic reference counting such a design implies <strong>would not be as fast as he wanted</strong>.
+		</p>
+		<p>
+			What replaced it is what shipped: a compile-time ownership checker with <em>no</em> lifetime annotations and <em>no</em> reference counting, over 24-byte <a href="../../learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Zero-RC buffers</a>.
+		</p>
+	</section>
+	<section>
+		<h1>What To Take From This</h1>
+		<p>
+			If you are evaluating Blood, the Rust-compiler episode tells you what the language is actually optimising for, which is not the same as what the homepage benchmarks measure.
+		</p>
+		<p>
+			The homepage measures <em>runtime</em>: 2.37× ripgrep, 15× jq.
+			The origin story is about <em>iteration speed</em>.
+			And the one independently-noted figure on the build side is not flattering — producing a runnable program from a leaf-body edit has been clocked at about <strong>9.5 seconds</strong>, roughly 13 times slower than the equivalent Rust build.
+			The fast number is <code>blood check</code>; the slow number is <code>blood build</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><em>Happy Path Programming</em>, episode 128, “Power in the Blood with Kit Langton”, published December 25, 2026.</li>
+			<li>Kit Langton, post on X, December 22, 2026.</li>
+			<li>Sulat’s report of a Joel Hooks interview with Langton, December 24, 2026.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../announcement/">The Announcement</a> — November 7, 2026</li>
+			<li><a href="../influences/">Influences on Blood</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
