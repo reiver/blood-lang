@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 4: Variables and Names — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="namespace" />
+<meta name="category" content="naming" />
+<meta name="category" content="visibility" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 4</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 4: Variables and Names</h1>
+			<p>
+				<code>let</code> is already mutable, and <code>let mut</code> is an error
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace shop.cart
+
+const MAX_LINES: u64 = 100
+
+/// A line item.
+pub struct Line {
+    sku: str
+    qty: u64 = 1
+}
+
+priv fn surcharge(qty: u64) -&gt; u64 {
+    if qty &gt; 10 { 0 } else { 2 }
+}
+
+pub fn total(lines: Vec&lt;Line&gt;) -&gt; u64 {
+    let sum: u64 = 0
+    let seen: u64 = 0
+    for line in lines {
+        if seen &gt;= MAX_LINES { break }
+        sum += line.qty * 3 + surcharge(line.qty)
+        seen += 1
+    }
+    sum
+}
+
+test "totals a cart" {
+    let lines: Vec&lt;Line&gt; = [
+        Line { sku: "a", qty: 1 },
+        Line { sku: "b", qty: 20 },
+    ]
+    assert total(lines) == 1 * 3 + 2 + 20 * 3
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1><code>let</code> Is Mutable</h1>
+		<p>
+			This is the first thing to unlearn if you come from Rust or Swift.
+		</p>
+		<figure>
+			<pre><code>
+let i: u64 = 0
+i += 1          // fine
+			</code></pre>
+		</figure>
+		<p>
+			There is no <code>let mut</code>. Writing it is not a style warning — it is refused, with the diagnostic code <code>OldSyntax</code>, because <code>let mut</code> <em>used</em> to be the syntax and was removed.
+		</p>
+		<p>
+			A <code>let</code> stays mutable until something borrows it. Once a live view is holding it, writes to it are refused (<code>live_view</code>) until that view’s last use. That is Exercise 11.
+		</p>
+		<p>
+			<code>mut</code> in Blood is not about variables at all. It is a <strong>parameter mode and a call-site marker</strong>, which is Exercise 10.
+		</p>
+		<p>
+			All the compound assignments work on locals and on <code>mut</code> places:
+			<code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code> <code>|=</code> <code>&amp;=</code> <code>^=</code> <code>&lt;&lt;=</code> <code>&gt;&gt;=</code>.
+			Use them; <code>x = x + 1</code> is listed under “Avoid”.
+		</p>
+	</section>
+	<section>
+		<h1>Namespaces, And The Absence Of Imports</h1>
+		<p>
+			<code>namespace a.b</code> applies until the next <code>namespace</code> or the end of the file.
+			One file may contain several.
+		</p>
+		<p>
+			To use a public definition from elsewhere, write its qualified path. That is the whole mechanism.
+			There is no import list to maintain, and no ambiguity about where <code>parse</code> came from.
+		</p>
+		<p>
+			Inside one package, files in the same namespace can see each other’s <code>priv</code> items <em>by bare name</em>.
+			That is the unit of privacy you will use most.
+		</p>
+	</section>
+	<section>
+		<h1>Visibility: <code>pub</code>, <code>priv</code>, And Bare</h1>
+		<p>
+			Three states, and one of them is temporary:
+		</p>
+		<dl>
+			<dt><code>pub</code></dt>
+			<dd><p>Exported. Use it on items and struct fields other files rely on.</p></dd>
+			<dt><code>priv</code></dt>
+			<dd>
+				<p>
+					Hidden. A <code>priv</code> item belongs to its file, and — by its <em>bare</em> name — to other files in the same namespace and package.
+					A <code>priv fn T.f</code> companion is file-local only, even for <code>t.f()</code>.
+				</p>
+			</dd>
+			<dt>Bare (neither)</dt>
+			<dd>
+				<p>
+					Public, <em>for now</em>.
+					The language reference says package-private items and <code>(pkg, ns)</code>-private fields are <strong>planned</strong>.
+					So a bare item today may become private tomorrow.
+					Mark what you mean.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			Inside a type, <code>priv</code> does something different and more subtle.
+			If <code>p.Code</code> has a <code>priv raw: u64</code> field, then <em>construction</em>, <em>struct updates</em>, <em>struct patterns</em>, <em>writes</em> and <em><code>mut</code> borrows</em> all stay at home — same package <em>and</em> same namespace <code>p</code>.
+			Plain <em>reads</em> can cross namespaces inside the declaring package, but not into another package.
+		</p>
+		<p>
+			This is how you protect an invariant: make the field that carries it <code>priv</code>, and expose a constructor that checks it.
+		</p>
+		<p>
+			There is also <code>@sealed</code>, which seals a <code>trait</code> (nobody else can <code>impl</code> it), a non-extern <code>service</code>, or a <code>struct</code>’s literals, <code>..</code> updates and patterns, to its exact home.
+		</p>
+	</section>
+	<section>
+		<h1>Naming</h1>
+		<p>
+			Blood has an opinionated naming guide, and <code>blood lint</code> enforces part of it. The rules worth knowing now:
+		</p>
+		<dl>
+			<dt>Case</dt>
+			<dd>
+				<p>
+					Types, variants, traits and services are <strong>UpperCamel</strong>.
+					Everything else — files, functions, fields, locals — is <strong>snake_case</strong>.
+					Application folders and app package names are <strong>kebab-case</strong>.
+					Test files end in <code>_tests.blood</code>.
+				</p>
+			</dd>
+			<dt>No stutter</dt>
+			<dd>
+				<p>
+					<code>csv.parse</code>, not <code>csv.parse_csv</code>. The namespace is already in the name.
+				</p>
+			</dd>
+			<dt>Conversion prefixes mean specific things</dt>
+			<dd>
+				<p>
+					<code>as_*</code> borrows a view.
+					<code>to_*</code> produces an owned value from a borrow.
+					<code>into_*</code> consumes.
+					<code>from_*</code> constructs or validates.
+					These are not interchangeable, and other people’s code will assume you meant them.
+				</p>
+			</dd>
+			<dt>Lookup suffixes mean specific things</dt>
+			<dd>
+				<p>
+					<code>get</code> fails <code>NotFound</code> and <strong>clones</strong> on a hit.
+					<code>get_view</code> borrows.
+					<code>get_cloned</code> clones into an <code>Option</code>.
+					Picking the wrong one is how you accidentally allocate in a hot loop.
+				</p>
+			</dd>
+			<dt>Predicates and counts</dt>
+			<dd>
+				<p>
+					<code>contains</code>, <code>is_open</code>, <code>is_empty</code>; <code>len</code> counts elements.
+					<code>try_*</code> is reserved for calls that are immediate, non-blocking or non-growing.
+				</p>
+			</dd>
+			<dt>Constructors</dt>
+			<dd>
+				<p>
+					<code>T.new</code>, <code>T.with_capacity(n)</code>, <code>T.from_*</code>, called on the type’s name. A resource opens with <code>T.open</code>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Methods Are Just Functions</h1>
+		<p>
+			There is no <code>impl</code> block for ordinary methods.
+			A function whose first parameter is the type is a <strong>companion</strong>, and can be called with a dot:
+		</p>
+		<figure>
+			<pre><code>
+pub fn Line.total(l: Line) -&gt; u64 { l.qty * 3 }
+
+// both of these work:
+let a = Line.total(line)
+let b = line.total()
+			</code></pre>
+		</figure>
+		<p>
+			A useful consequence: a dot call supplies the receiver’s <code>mut</code> automatically.
+			You write <code>v.push(x)</code>, not <code>v.push(mut x)</code> or <code>Vec.push(mut v, x)</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Keywords, And How To Escape Them</h1>
+		<p>
+			<code>region</code>, <code>recur</code> and <code>test</code> are keywords (two of them left over from removed syntax).
+			To use one as an identifier, prefix it with <code>r#</code>: <code>r#region</code>, <code>r#test</code>.
+			You will see <code>std.r#test.TempDir</code> in real code for exactly this reason.
+		</p>
+		<p>
+			Interpolating one needs the brace form: <code>"${r#if}"</code>. Writing <code>"$r#if"</code> gives you the variable <code>r</code> followed by the text <code>#if</code>.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+1 test, 1 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Write <code>let mut i: u64 = 0</code> and read the refusal. Note the code: <code>OldSyntax</code>.</li>
+			<li>Make <code>surcharge</code> <code>pub</code>, then try calling it from a second file in the same namespace by its bare name. Then make it <code>priv</code> again and try the same thing. Then try from a <em>different</em> namespace.</li>
+			<li>Make <code>Line</code>’s <code>qty</code> field <code>priv</code>. What still works from the same namespace? What breaks from another?</li>
+			<li>Rename <code>total</code> to <code>cart_total</code> inside <code>namespace shop.cart</code> and run <code>blood lint</code>. Read what it says about stutter.</li>
+			<li>Define two functions with the same name in the same namespace in different files. Read <code>duplicate_definition</code>, and note the advice: rename <em>one side</em>.</li>
+			<li>Define a local variable shadowing a top-level name. Blood allows this. Decide whether you like it.</li>
+			<li>Write a companion <code>pub fn Line.describe(l: Line) -&gt; str</code> and call it both ways.</li>
+			<li>Try naming a variable <code>test</code>. Then <code>r#test</code>.</li>
+			<li>Add <code>const RATE: u64 = 3</code> and use it in <code>total</code> in place of the literal <code>3</code>. Note that a <code>const</code> initializer runs on Blood’s compile-time virtual machine, so it can do real work.</li>
+			<li>Run <code>blood lint --dead --entry shop.cart.total</code> and see what it thinks is unreachable.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>If <code>let</code> is mutable by default, how do I make something constant?</dt>
+			<dd>
+				<p>
+					At the top level, <code>const NAME: T = value</code>.
+					Inside a function, you do not — but Blood’s ownership rules mean a value borrowed out is effectively frozen for the duration of the borrow, which covers most of what immutability is actually for.
+				</p>
+			</dd>
+			<dt>Why is bare-means-public a thing? That seems backwards.</dt>
+			<dd>
+				<p>
+					It is a transitional state, and the language reference admits it.
+					The plan is package-private-by-default. Write <code>pub</code>/<code>priv</code> now and the migration costs you nothing.
+				</p>
+			</dd>
+			<dt>Can two packages declare the same namespace?</dt>
+			<dd>
+				<p>
+					They can write the same <code>namespace p</code>, but it does not get them access to your <code>priv</code> items — the check is package-and-namespace, not namespace alone.
+					<strong>Public names, however, must be unique across packages.</strong>
+				</p>
+			</dd>
+			<dt>How do I find out what is in a namespace?</dt>
+			<dd>
+				<p>
+					<code>blood map --sig 'shop.cart.*'</code>, or <code>blood map --outline <var>FILE</var></code>.
+					For the standard library, <code>blood guide std</code> prints the everyday signatures on one screen.
+				</p>
+			</dd>
+			<dt>Is <code>Left.get</code> the same name as <code>Right.get</code>?</dt>
+			<dd>
+				<p>
+					No — companions are distinct per type. Only free functions collide.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-03-numbers-and-arithmetic/" rel="prev">← Exercise 3: Numbers and Arithmetic</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-05-strings-and-text/" rel="next">Exercise 5: Strings and Text →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
