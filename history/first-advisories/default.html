@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>The First Security Advisories: Use-After-Free in Safe Blood Code</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="advisory" />
+<meta name="category" content="blood" />
+<meta name="category" content="history" />
+<meta name="category" content="memory safety" />
+<meta name="category" content="ownership checker" />
+<meta name="category" content="security" />
+<meta name="category" content="use after free" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">The First Security Advisories</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">The First Security Advisories</h1>
+			<p>
+				December 25 and 28, 2026 — use-after-free in code the ownership checker accepted
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Within <strong>six days</strong> of <a href="../version-0-0-19/">the first public release</a>, <a href="../../">Blood</a> published <strong>sixteen security advisories</strong> in two batches — on <time datetime="2026-12-25">December 25</time> and <time datetime="2026-12-28">December 28, 2026</time>.
+	</p>
+	<p>
+		Five of them are <strong>high-severity memory-safety holes in programs the ownership checker accepted as safe</strong>.
+		Memory safety is Blood’s headline feature, so this is the most important thing that has happened to the project so far.
+	</p>
+	<section>
+		<h1>The Memory-Safety Advisories</h1>
+		<p>
+			These are the ones that undercut the safety claim directly.
+			The titles are the project’s own, and they are refreshingly plain-spoken:
+		</p>
+		<dl>
+			<dt><code>GHSA-3fm7-8g2x-5g6g</code> — high</dt>
+			<dd><p>“A read-only slice becomes writable when a function hands it back (use after free in safe code)”</p></dd>
+			<dt><code>GHSA-g3q9-9p8c-499c</code> — high</dt>
+			<dd><p>“A view that a function hands out of a moved slice isn’t tied to that slice (use after free in safe code)”</p></dd>
+			<dt><code>GHSA-7v7q-6j9q-867j</code> — high</dt>
+			<dd><p>“A value that was only lent can be given away and freed (use after free in safe code)”</p></dd>
+			<dt><code>GHSA-grfh-x6xf-757m</code> — high</dt>
+			<dd><p>“The same writable slice in two fields of a value counts as two lists (use after free in safe code)”</p></dd>
+			<dt><code>GHSA-8f2p-m5hr-pj66</code> — high</dt>
+			<dd><p>“A view of a constant can outlive the copy it points at (read after return in safe code)”</p></dd>
+		</dl>
+		<p>
+			Read those five together and a pattern appears: every one of them is about <strong>views and origins</strong> — the exact mechanism that replaces Rust’s lifetime parameters.
+			Blood’s central bet is that the compiler can work out where a borrow came from without you annotating it.
+			These advisories are that inference getting it wrong.
+		</p>
+		<p>
+			They affected versions <strong>through 0.0.23</strong>, and were marked fixed in <strong>0.0.24</strong>.
+		</p>
+	</section>
+	<section>
+		<h1>The Other Eleven</h1>
+		<p>
+			The rest are supply-chain, sandbox and correctness issues — less headline-grabbing, but worth seeing as a group, because they map the project’s trust boundaries:
+		</p>
+		<dl>
+			<dt>Build-time code execution</dt>
+			<dd>
+				<p>
+					<code>GHSA-6hmg-c4g4-8mvr</code> (medium) — with native compile-time code turned on, <code>blood check</code> runs code from the checkout.<br />
+					<code>GHSA-jg86-mxm3-g2xj</code> (high) — building a cloned repo can run its author’s code through an <code>@rpath</code> linker file.<br />
+					<code>GHSA-hx98-jqvw-jc2w</code> (high) — <code>blood check</code> in a cloned repo can write through a planted link into the user’s own files.
+				</p>
+			</dd>
+			<dt>Package integrity and sandbox escape</dt>
+			<dd>
+				<p>
+					<code>GHSA-xmp2-4vp4-q4ch</code> (medium) — a Git dependency pinned to a commit can get another commit’s files.<br />
+					<code>GHSA-6hgx-547f-566m</code> (high) — a fetched package can replace trusted runtime helpers and corrupt unrelated application memory.<br />
+					<code>GHSA-wgh9-v49f-7gq7</code> (medium) — a default value from a dependency runs with the caller’s permissions.<br />
+					<code>GHSA-rwhq-j9vj-42q8</code> (medium) — a package named <code>objc</code> can share unsynchronized memory between threads.<br />
+					<code>GHSA-43mg-34j6-59rp</code> (low) — other packages can create private and linear enum variants whose names are lowercase.
+				</p>
+			</dd>
+			<dt>Information disclosure, correctness, liveness</dt>
+			<dd>
+				<p>
+					<code>GHSA-fpr7-g92f-9774</code> (medium) — when <code>main</code> fails, Blood prints private fields and <code>std.Redacted</code> values.<br />
+					<code>GHSA-28cp-gxh2-gvj6</code> (medium) — <code>blood build</code> accepts trait impls that <code>blood check</code> refuses, so a package can zero values that must never be zero.<br />
+					<code>GHSA-8rpm-297q-vcrf</code> (medium) — a Blood library that runs out of its step budget inside a task never recovers.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>The Project Said This Would Happen</h1>
+		<p>
+			It is important to be fair here.
+			Blood’s <code>SECURITY.md</code> had already said, before any of these:
+		</p>
+		<blockquote>
+			<p>
+				<strong>Known gaps:</strong> the ownership checker is early pre-alpha and still accepts some unsafe programs. If safe code crashes or corrupts memory, please report it privately.
+			</p>
+		</blockquote>
+		<p>
+			And it is specific about the other boundaries too, in a way few young projects bother with:
+		</p>
+		<ul>
+			<li><strong>Native code is trusted.</strong> <code>allow_ffi: true</code> lets a package run native code with all of your program’s privileges. “It is not a sandbox.”</li>
+			<li><strong>Contracts are not proofs.</strong> <code>requires</code> and <code>ensures</code> are checked while the program runs.</li>
+			<li><strong>Hash maps are not HashDoS-safe.</strong> <code>std.Map</code> has a predictable hash; use <code>std.SecureMap</code> for untrusted keys.</li>
+			<li><strong>Do not reuse a <code>.blood/</code> cache from a repository you do not trust.</strong> Delete it and let Blood rebuild.</li>
+		</ul>
+		<p>
+			All sixteen advisories were disclosed by the project itself, through GitHub Security Advisories, with fixes shipped within days.
+			That is the behaviour you want.
+		</p>
+	</section>
+	<section>
+		<h1>What To Conclude</h1>
+		<p>
+			Two things, and they do not cancel out.
+		</p>
+		<p>
+			<strong>First:</strong> Blood is not yet memory-safe in the sense that matters.
+			“Memory-safe” is a claim about what the compiler <em>refuses</em>, and in December 2026 the compiler accepted at least five classes of use-after-free.
+			If you are evaluating Blood for anything that handles untrusted input, this is the fact to weigh, and the README is not being modest when it tells you not to.
+		</p>
+		<p>
+			<strong>Second:</strong> finding and fixing five soundness bugs in the first week is a normal and healthy thing for a new checker to do.
+			Rust’s borrow checker had soundness holes for years after 1.0.
+			The question is not whether a two-month-old checker has gaps — it is whether the gaps shrink.
+			Ask again in a year.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li>GitHub Security Advisories for <code>anomalyco/blood</code>, retrieved December 30, 2026 (<code>gh api repos/anomalyco/blood/security-advisories</code>).</li>
+			<li><code>anomalyco/blood</code>, <code>.github/SECURITY.md</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../the-release-run/">Ten Releases in Nine Days</a></li>
+			<li><a href="../../learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Exercise 11: Ownership Without Lifetimes</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
