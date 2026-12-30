@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="course" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="programming language" />
+<meta name="category" content="tutorial" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Learn Blood The Hard Way</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Learn Blood The Hard Way</h1>
+			<p>
+				twenty-seven exercises, from an empty terminal to a verified concurrent program
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		This is a course in the <a href="../"><strong>Blood</strong></a> programming language.
+	</p>
+	<p>
+		It is “the hard way” in the sense <strong>Zed Shaw</strong> meant it: you <em>type the code in</em>, by hand, and you run it, and when it breaks you read the error and fix it.
+		You do not copy and paste.
+		You do not skip the drills.
+	</p>
+	<p>
+		That method is a good fit for Blood specifically, for a reason worth stating up front.
+		Blood’s compiler <em>refuses</em> a great deal of code that other languages would accept — borrows that outlive their lender, functions that touch the file system without saying so, failures you did not declare, a <code>match</code> that misses a case.
+		Most of what you need to learn is <strong>what the refusals mean</strong>.
+		You cannot learn that by reading. You learn it by being refused, repeatedly, until the shape of the rules is obvious.
+	</p>
+	<aside>
+		<p>
+			<strong>Version.</strong>
+			These exercises were written against <strong>Blood <code>0.0.28</code></strong> (December 30, 2026).
+			Blood is early pre-alpha and promises <em>no backward compatibility before 1.0</em>, so if something here is refused by a later compiler, the language moved.
+			Check <code>blood guide</code> and the release notes, and run <code>blood rewrite --to <var>X.Y.Z</var></code>.
+		</p>
+	</aside>
+	<section>
+		<h1>How To Use This</h1>
+		<ol>
+			<li>
+				<strong>Do them in order.</strong>
+				Each one assumes the ones before it.
+			</li>
+			<li>
+				<strong>Type the code in.</strong>
+				Not copy-paste. Your fingers need to learn <code>needs { … }</code> and <code>fails { … }</code> and <code>provide { … }</code>, and they only learn by typing them.
+			</li>
+			<li>
+				<strong>Run <code>blood test</code> after every change.</strong>
+				Blood is built around a fast loop. Use it. If you find yourself writing twenty lines before you run anything, you are not using the language as designed.
+			</li>
+			<li>
+				<strong>Read the whole error.</strong>
+				Blood diagnostics are named — <code>moved_read_param</code>, <code>live_view</code>, <code>service_wiring</code>, <code>unhandled_failure</code> — and the name is searchable. Search it.
+			</li>
+			<li>
+				<strong>Do the Study Drills.</strong>
+				Most of them are “break it on purpose and read what the compiler says.” That is the actual lesson.
+			</li>
+			<li>
+				<strong>Do not skip ahead to the parts that look interesting.</strong>
+				Exercises 10, 11 and 12 — <code>mut</code>/<code>move</code>, ownership, and views — are the ones everything else rests on, and they are the least glamorous.
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>What You Need</h1>
+		<ul>
+			<li>A terminal.</li>
+			<li>A text editor. Blood has <abbr title="Language Server Protocol">LSP</abbr> support for VS Code, Zed, Neovim and Sublime Text, but a plain editor is fine and arguably better for this.</li>
+			<li>
+				One of:
+				<strong>macOS 15+ on Apple Silicon</strong> (with Xcode Command Line Tools),
+				<strong>Linux x86-64</strong> (glibc 2.27+, Clang 16+, Haswell/Zen or newer),
+				<strong>Linux arm64</strong> (glibc 2.27+, Clang 16+, Graviton2 / Raspberry Pi 5 or newer),
+				or <strong>Windows 10/11 x86-64</strong> (experimental).
+			</li>
+			<li>About an hour per exercise for the later ones. Less for the early ones.</li>
+		</ul>
+		<p>
+			You do <em>not</em> need to know Rust. It helps for Exercises 10–12, and it hurts slightly everywhere else, because several things that look like Rust are not.
+		</p>
+	</section>
+	<section>
+		<h1>The Exercises</h1>
+		<section>
+			<h1>Part One — The Basics</h1>
+			<dl>
+				<dt><a href="exercise-00-the-setup/">Exercise 0: The Setup</a></dt>
+				<dd><p>Install the compiler. Make a project. Run <code>check</code>, <code>test</code>, <code>build</code> and <code>run</code>, and learn what each one refuses to do.</p></dd>
+				<dt><a href="exercise-01-a-good-first-program/">Exercise 1: A Good First Program</a></dt>
+				<dd><p><code>namespace</code>, <code>pub fn main</code>, <code>needs</code>, <code>fails</code>, <code>?</code>, and a <code>test</code> — all in twelve lines.</p></dd>
+				<dt><a href="exercise-02-comments/">Exercise 2: Comments</a></dt>
+				<dd><p><code>//</code> and <code>///</code>. Why <code>/* */</code> is refused, and what <code>blood show --docs</code> does with your doc comments.</p></dd>
+				<dt><a href="exercise-03-numbers-and-arithmetic/">Exercise 3: Numbers and Arithmetic</a></dt>
+				<dd><p>Checked arithmetic by default. No <code>as</code>. <code>untyped_literal</code>. Why <code>to_u64()</code> never traps but <code>+</code> does.</p></dd>
+				<dt><a href="exercise-04-variables-and-names/">Exercise 4: Variables and Names</a></dt>
+				<dd><p><code>let</code> is already mutable. No imports. Namespaces, <code>pub</code>, <code>priv</code>, and why <code>let mut</code> is a compile error.</p></dd>
+				<dt><a href="exercise-05-strings-and-text/">Exercise 5: Strings and Text</a></dt>
+				<dd><p><code>str</code> is UTF-8. Interpolation and its sharp edges. Raw strings, block strings, and why there is no <code>+</code>.</p></dd>
+				<dt><a href="exercise-06-your-first-test/">Exercise 6: Your First Test</a></dt>
+				<dd><p><code>test</code> blocks, <code>assert</code>, <code>dbg()</code>, and <code>blood test</code>’s flags. Where tests live and which ones run.</p></dd>
+			</dl>
+		</section>
+		<section>
+			<h1>Part Two — Shaping Data</h1>
+			<dl>
+				<dt><a href="exercise-07-structs/">Exercise 7: Structs</a></dt>
+				<dd><p>Fields, defaults, <code>..old</code>, shorthand, methods via <code>fn T.f(t: T)</code>, and <code>@derive</code>.</p></dd>
+				<dt><a href="exercise-08-enums-and-pattern-matching/">Exercise 8: Enums and Pattern Matching</a></dt>
+				<dd><p>Rules P and P′. <code>match</code>, <code>is</code>, <code>let … else</code>, guards, and why bare <code>Some(x)</code> is refused.</p></dd>
+				<dt><a href="exercise-09-loops/">Exercise 9: Loops</a></dt>
+				<dd><p><code>for</code>, <code>while</code>, <code>while … is …</code>, and the stateful <code>loop</code> with <code>continue(…)</code>. <code>for … else</code>.</p></dd>
+			</dl>
+		</section>
+		<section>
+			<h1>Part Three — Ownership</h1>
+			<dl>
+				<dt><a href="exercise-10-mut-and-move/">Exercise 10: <code>mut</code> and <code>move</code></a></dt>
+				<dd><p>Three parameter modes, repeated at the call site. The thing that surprises every newcomer.</p></dd>
+				<dt><a href="exercise-11-ownership-without-lifetimes/">Exercise 11: Ownership Without Lifetimes</a></dt>
+				<dd><p>Origins instead of lifetime parameters. Zero-RC buffers. The fourteen refusal rules.</p></dd>
+				<dt><a href="exercise-12-views-and-slices/">Exercise 12: Views and Slices</a></dt>
+				<dd><p><code>view T</code>, <code>[T]</code>, slicing, auto-borrowing, and the clone ladder.</p></dd>
+				<dt><a href="exercise-13-vec-map-and-set/">Exercise 13: <code>Vec</code>, <code>Map</code> and <code>Set</code></a></dt>
+				<dd><p>The collections, and the <code>get</code> / <code>get_view</code> / <code>get_cloned</code> distinction that decides whether you allocate.</p></dd>
+				<dt><a href="exercise-14-option-and-default/">Exercise 14: <code>Option</code> and <code>??</code></a></dt>
+				<dd><p>Absence without null. <code>??</code>, <code>is .Some(v)</code>, and the precedence trap.</p></dd>
+			</dl>
+		</section>
+		<section>
+			<h1>Part Four — Effects</h1>
+			<dl>
+				<dt><a href="exercise-15-failures/">Exercise 15: Failures</a></dt>
+				<dd><p><code>fails</code>, <code>fail</code>, <code>?</code>, <code>??</code>, <code>try</code>/<code>catch</code> — and the difference between a <em>failure</em> and a <em>trap</em>.</p></dd>
+				<dt><a href="exercise-16-defer-and-errdefer/">Exercise 16: <code>defer</code> and <code>errdefer</code></a></dt>
+				<dd><p>Cleanup that runs in reverse, and the one case where it does not run at all.</p></dd>
+				<dt><a href="exercise-17-services/">Exercise 17: Services</a></dt>
+				<dd><p><code>needs</code>, <code>service</code>, <code>layer</code>, <code>provide</code>. The best idea in the language.</p></dd>
+				<dt><a href="exercise-18-files/">Exercise 18: Files and the Outside World</a></dt>
+				<dd><p><code>std.sys.Fs</code> for real, and <code>MemFs</code>, <code>SimFs</code> and <code>TempDir</code> for tests.</p></dd>
+				<dt><a href="exercise-19-command-line-programs/">Exercise 19: Command-Line Programs</a></dt>
+				<dd><p><code>@derive(cli.Command)</code>, exit codes, and a <code>main</code> that reports a real error message.</p></dd>
+			</dl>
+		</section>
+		<section>
+			<h1>Part Five — The Interesting Parts</h1>
+			<dl>
+				<dt><a href="exercise-20-derives/">Exercise 20: Derives</a></dt>
+				<dd><p><code>@derive</code> as compile-time code generation: JSON, CLI, SoA, HTTP, SQL.</p></dd>
+				<dt><a href="exercise-21-property-testing/">Exercise 21: Property Testing and Shrinking</a></dt>
+				<dd><p><code>std.Tape</code>, seeds, shrinking, and the <code>bt1_</code> replay token.</p></dd>
+				<dt><a href="exercise-22-model-checking/">Exercise 22: Model Checking</a></dt>
+				<dd><p><code>pkg/verify</code>: explore every reachable state, and get the shortest path to the bug.</p></dd>
+				<dt><a href="exercise-23-structured-concurrency/">Exercise 23: Structured Concurrency</a></dt>
+				<dd><p><code>scope</code>, <code>fork</code>, <code>all</code>, <code>race</code>, <code>race_ok</code>, <code>with_timeout</code> — and deterministic tests of all of them.</p></dd>
+				<dt><a href="exercise-24-refinement-types/">Exercise 24: Refinement Types and Contracts</a></dt>
+				<dd><p><code>where</code>, <code>requires</code>, <code>ensures</code> — and exactly how much they prove.</p></dd>
+				<dt><a href="exercise-25-linear-types/">Exercise 25: Linear Types and Resources</a></dt>
+				<dd><p><code>linear</code>, file descriptors, <code>Shared</code>, <code>Channel</code>, and “you must consume this exactly once.”</p></dd>
+				<dt><a href="exercise-26-next-steps/">Exercise 26: Packages, Performance and Next Steps</a></dt>
+				<dd><p><code>package.blood</code>, capabilities, <code>bench</code>, <code>profile</code>, <code>@budget</code>, SIMD — and where to go from here.</p></dd>
+			</dl>
+		</section>
+	</section>
+	<section>
+		<h1>A Warning You Should Take Seriously</h1>
+		<p>
+			Blood is <strong>early pre-alpha</strong>.
+			In its first week of public life it shipped five high-severity advisories for <em>use-after-free in code the ownership checker accepted</em>, and one release that <em>rejected valid code</em>.
+		</p>
+		<p>
+			Learn it. Build throwaway tools with it. Enjoy it — it is a genuinely interesting design.
+		</p>
+		<p>
+			Do not put it in production, do not use its cryptography or <abbr title="Transport Layer Security">TLS</abbr> for anything real, and do not be surprised when something here stops compiling.
+			(See <a href="../history/first-advisories/">The First Security Advisories</a>.)
+		</p>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood (the language)</a></li>
+			<li><a href="../history/">History of Blood</a></li>
+			<li><a href="https://github.com/anomalyco/blood/blob/HEAD/skills/blood/SKILL.md">skills/blood/SKILL.md</a> — the official condensed reference</li>
+			<li><a href="https://github.com/anomalyco/blood/blob/HEAD/docs/guide/README.md">docs/guide/</a> — the official guide cards, also available offline as <code>blood guide <var>TOPIC</var></code></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
