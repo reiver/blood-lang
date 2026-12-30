@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 1: A Good First Program — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="hello world" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="main" />
+<meta name="category" content="namespace" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 1</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 1: A Good First Program</h1>
+			<p>
+				twelve lines that contain most of what makes Blood Blood
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Open <code>main.blood</code> in your <code>hello</code> project.
+		Delete whatever is in it.
+		<strong>Type this in</strong> — do not paste it:
+	</p>
+	<figure>
+		<pre><code>
+namespace hello
+
+pub fn greet(name: str) -&gt; str {
+    "hello, $name"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${greet("world")}\n")?
+}
+
+test "greets" {
+    assert greet("blood") == "hello, blood"
+}
+		</code></pre>
+	</figure>
+	<p>
+		Then:
+	</p>
+	<figure>
+		<pre><code>
+blood test
+blood run
+		</code></pre>
+	</figure>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+1 test, 1 passed
+
+$ blood run
+hello, world
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Line By Line</h1>
+		<section>
+			<h1><code>namespace hello</code></h1>
+			<p>
+				Every <code>.blood</code> file belongs to one package, and declares one or more namespaces.
+				A <code>namespace</code> declaration applies until the next one, or until the end of the file.
+				Namespaces are dotted: <code>namespace shop.cart</code> is normal.
+			</p>
+			<p>
+				<strong>There are no imports.</strong>
+				None. There is no <code>import</code>, no <code>use</code>, no <code>#include</code>, no <code>require</code>.
+			</p>
+			<p>
+				To use something, you write its full dotted path — <code>std.sys.Stdio.write_out</code>.
+				The only exception is a small set of items in <code>std</code> marked <code>@prelude</code>, which resolve bare:
+				<code>Vec</code>, <code>Box</code>, <code>Option</code>, <code>Result</code>, <code>Map</code>, <code>Set</code>, <code>Ordering</code>, <code>NotFound</code>, <code>Eq</code>, <code>Copy</code>, <code>Storable</code>, <code>Shared</code>, <code>Mutex</code>, <code>Atomic</code>.
+			</p>
+			<p>
+				This is a real trade. You never have to manage an import block, and a reader can always tell where a name comes from.
+				In exchange, you type <code>std.sys.Stdio</code> a lot.
+			</p>
+		</section>
+		<section>
+			<h1><code>pub fn greet(name: str) -&gt; str</code></h1>
+			<p>
+				<code>pub</code> exports it. Without a marker, an item is <em>also</em> public “for now” — the language reference says package-private items are planned but not implemented.
+				Write <code>pub</code> on what you mean to export and <code>priv</code> on what you do not, so that when the rule lands you are already correct.
+			</p>
+			<p>
+				<code>name: str</code> is a <strong>read borrow</strong>. Not a copy, not an owned value — a borrow.
+				A parameter is a read borrow <em>unless</em> it says <code>mut</code> or <code>move</code>.
+				This is Exercise 10, and it is the single most important thing in the language.
+			</p>
+			<p>
+				<code>-&gt; str</code> comes <em>before</em> <code>needs</code> and <code>fails</code>. Always. Writing them in the other order is a syntax error.
+			</p>
+			<p>
+				The body has no <code>return</code>. The last expression is the value.
+				(<code>return</code> exists, and works anywhere, including inside a <code>for</code>.)
+			</p>
+		</section>
+		<section>
+			<h1><code>"hello, $name"</code></h1>
+			<p>
+				String interpolation. <code>$name</code> inserts a variable; <code>${expr}</code> inserts any expression whose type implements <code>Show</code>.
+			</p>
+			<p>
+				The sharp edge, which you will hit: a bare <code>$name</code> stops at the first character a name cannot contain.
+				So <code>"$user.name"</code> is the variable <code>user</code>, followed by the literal text <code>.name</code>.
+				You wanted <code>"${user.name}"</code>.
+			</p>
+		</section>
+		<section>
+			<h1><code>needs { std.sys.Stdio }</code></h1>
+			<p>
+				<strong>This is the interesting one.</strong>
+			</p>
+			<p>
+				<code>greet</code> is pure — it has no <code>needs</code> row, so the compiler knows it touches nothing outside itself.
+				<code>main</code> writes to standard output, so it must say so.
+			</p>
+			<p>
+				Things outside the program are <strong>services</strong>: the file system (<code>std.sys.Fs</code>), the clock (<code>std.sys.Clock</code>), the network (<code>std.sys.Net</code>), the environment (<code>std.sys.Env</code>), standard I/O (<code>std.sys.Stdio</code>), randomness (<code>std.sys.Random</code>), and so on.
+				Any function that uses one must declare it, and so must every function that calls <em>that</em> function, all the way up.
+			</p>
+			<p>
+				It sounds tedious. In practice it does two things:
+				it makes the I/O in a codebase <em>visible in the signatures</em>,
+				and it makes every one of those functions trivially testable, because a test can hand them a fake.
+				That is Exercise 17.
+			</p>
+			<p>
+				Why does <code>main</code> not need a <code>provide</code>? Because program entries and tests are <em>roots</em> — they get the real system layers automatically.
+			</p>
+		</section>
+		<section>
+			<h1><code>fails { std.sys.IoError }</code> and <code>?</code></h1>
+			<p>
+				Writing to standard output can fail. A pipe closes; a disk fills.
+				<code>write_out</code> declares <code>fails { std.sys.IoError }</code>, and the <code>?</code> at the end of the line says “if this fails, pass that failure up to my caller.”
+			</p>
+			<p>
+				Because <code>main</code> passes it up, <code>main</code> must declare it too.
+				Delete the <code>fails</code> row and keep the <code>?</code>, and the compiler will refuse it with <code>unhandled_failure</code>.
+			</p>
+			<p>
+				An uncaught failure from <code>main</code> prints <code>blood failure:</code> and exits 1 — which is not a message you want your users to see. Exercise 15 covers doing better.
+			</p>
+		</section>
+		<section>
+			<h1><code>test "greets" { … }</code></h1>
+			<p>
+				The test lives in the same file as the code.
+				It is not in a <code>#[cfg(test)]</code> block, not in a <code>tests/</code> directory, not in a separate file — though it <em>can</em> be, and for larger things it should be (<code>greet_tests.blood</code>).
+			</p>
+			<p>
+				Every <code>assert</code> is one check.
+				When one fails, Blood prints the concrete values that did not match — <code>"one" != "two"</code> — not just the source text of the expression.
+			</p>
+			<p>
+				Note that the test declares no <code>fails</code> row. Tests infer theirs.
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>
+				Break the test. Change <code>"hello, blood"</code> to <code>"hello, world"</code> and run <code>blood test</code>. Read exactly what it prints. Fix it.
+			</li>
+			<li>
+				Delete <code>fails { std.sys.IoError }</code> from <code>main</code>, leaving the <code>?</code>. Run <code>blood check</code>. You should get <code>unhandled_failure</code>. Put it back.
+			</li>
+			<li>
+				Delete <code>needs { std.sys.Stdio }</code> from <code>main</code>. Run <code>blood check</code>. Read the error. Put it back.
+			</li>
+			<li>
+				Delete the <code>?</code> from the end of the <code>write_out</code> line. What happens, and why is it different from drill 2?
+			</li>
+			<li>
+				Add <code>needs { std.sys.Fs }</code> to <code>greet</code>, without using the file system in it. Does it compile? Should it?
+			</li>
+			<li>
+				Change <code>greet</code> to take two parameters and interpolate both. Then try writing <code>"$a$b"</code> and see what you get.
+			</li>
+			<li>
+				Write the function signature in the wrong order — <code>pub fn main() needs { std.sys.Stdio } -&gt; ()</code> — and read the syntax error.
+			</li>
+			<li>
+				Add a second <code>test</code> block to the file. Run <code>blood test --list</code> to see both of them without running them.
+			</li>
+			<li>
+				Run <code>blood check</code> with the whole <code>?</code> line replaced by <code>std.os.print("hi")</code>. Blood will refuse it or demand <code>std.os.Libc</code>. Read why: <code>std.os.print</code> goes through <abbr title="Foreign Function Interface">FFI</abbr>, and <code>std.sys.Stdio.write_out</code> does not.
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Why does <code>main</code> have no <code>-&gt; u8</code>?</dt>
+			<dd>
+				<p>
+					Because this one does not need an exit code. <code>pub fn main()</code> returns <code>()</code>.
+					If you want to control the process exit status, write <code>pub fn main() -&gt; u8</code> and return a number.
+				</p>
+				<p>
+					Do <em>not</em> reach for <code>std.os.exit(1)</code>. That is an <abbr title="Foreign Function Interface">FFI</abbr> call, and the idiomatic answer is the <code>u8</code> return.
+				</p>
+			</dd>
+			<dt>Where are the semicolons?</dt>
+			<dd>
+				<p>
+					Optional, and idiomatically absent. One statement per line.
+					You will see <code>;</code> used occasionally to put two things on one line (<code>s.tapped = i; s.tap = 0</code>), but a trailing <code>;</code> at the end of a line is not written.
+				</p>
+			</dd>
+			<dt>Is <code>greet</code> copying the string?</dt>
+			<dd>
+				<p>
+					<code>name: str</code> is a read borrow, so no copy going in.
+					The <code>"hello, $name"</code> expression builds a <em>new</em> owned <code>str</code>, so there is an allocation there — unless the result is 23 bytes or fewer, in which case it lives inline in the 24-byte <code>str</code> value and never touches the heap.
+					<code>"hello, world"</code> is 12 bytes. No allocation.
+				</p>
+			</dd>
+			<dt>Why is it <code>std.sys.Stdio</code> and not just <code>Stdio</code>?</dt>
+			<dd>
+				<p>
+					Because <code>Stdio</code> is not marked <code>@prelude</code>. Only a short list is.
+					You will type a lot of <code>std.</code> in Blood. That is the design.
+				</p>
+			</dd>
+			<dt>Can I have more than one <code>main</code>?</dt>
+			<dd>
+				<p>
+					Yes. Every <code>pub fn main()</code> is a program. <code>blood run app.tools.main</code> picks one by its path, and the <code>entry:</code> field in <code>package.blood</code> names the default.
+				</p>
+			</dd>
+			<dt>My editor keeps turning <code>-&gt;</code> into an arrow glyph.</dt>
+			<dd>
+				<p>
+					Turn off ligature substitution, or at least make sure what is in the <em>file</em> is two ASCII characters. The compiler reads bytes, not glyphs.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-00-the-setup/" rel="prev">← Exercise 0: The Setup</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-02-comments/" rel="next">Exercise 2: Comments →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
