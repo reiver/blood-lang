@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 9: Loops — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="for" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="loops" />
+<meta name="category" content="while" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 9</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 9: Loops</h1>
+			<p>
+				<code>for</code>, <code>while</code>, and a <code>loop</code> that carries typed state
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace loops
+
+pub fn first_even(xs: Vec&lt;u64&gt;) -&gt; u64 {
+    for i in 0..xs.len() {
+        if xs[i] % 2 == 0 { return xs[i] }
+    }
+    0
+}
+
+pub fn sum_to(n: u64) -&gt; u64 {
+    loop (i: u64 = 0, acc: u64 = 0) {
+        if i &gt; n { break acc }
+        continue(i + 1, acc + i)
+    }
+}
+
+pub fn double_all(mut xs: Vec&lt;u64&gt;) {
+    for x in mut xs { x *= 2 }
+}
+
+pub fn describe(xs: Vec&lt;u64&gt;) -&gt; str {
+    for x in xs {
+        if x &gt; 100 { return "has a big one" }
+    } else {
+        return "empty"
+    }
+    "all small"
+}
+
+test "loops" {
+    let xs: Vec&lt;u64&gt; = [1, 3, 4, 7]
+    assert first_even(xs) == 4
+    assert sum_to(4) == 10
+    assert describe(xs) == "all small"
+    assert describe([]) == "empty"
+    assert describe([1, 500]) == "has a big one"
+}
+
+test "mutating in place" {
+    let xs: Vec&lt;u64&gt; = [1, 2, 3]
+    double_all(mut xs)
+    assert xs[0] == 2 &amp;&amp; xs[2] == 6
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1><code>for</code> And Its Three Modes</h1>
+		<p>
+			The mode goes on the <em>source</em>, and it decides what happens to the elements:
+		</p>
+		<dl>
+			<dt><code>for x in xs</code> — borrow</dt>
+			<dd><p>You can read <code>x</code>. You cannot modify it, and <code>xs</code> is still yours afterwards.</p></dd>
+			<dt><code>for x in mut xs</code> — edit in place</dt>
+			<dd>
+				<p>
+					You can write through <code>x</code>.
+					While the loop runs you may <strong>not</strong> touch <code>xs</code> — mutating it, reassigning it, or passing <code>mut xs</code> to anything inside the body is <code>aliased_loop_source</code>.
+					A read parameter or a <code>view</code> source gives you <code>cannot_mutate_immutable_borrow</code> instead.
+				</p>
+			</dd>
+			<dt><code>for x in move xs</code> — consume</dt>
+			<dd><p>Takes ownership of the <code>Vec</code> and transfers each item into the body. <code>xs</code> is gone afterwards. Drains FIFO.</p></dd>
+		</dl>
+		<p>
+			<code>for</code> walks ranges (<code>0..n</code>, <code>1..=n</code>), arrays, slices, <code>Vec</code>s and <code>std.Iter</code>s.
+			For anything else, go through an explicit view: <code>text.chars()</code>, <code>map.entries()</code> (clones), <code>map.keys_view()</code>, <code>set.items_view()</code>, <code>bytes.view_of()</code>.
+		</p>
+		<p>
+			Omit the binder type. Write <code>for i in 0..n</code>, not <code>for i: u64 in 0..n</code>.
+		</p>
+	</section>
+	<section>
+		<h1><code>for … else</code></h1>
+		<p>
+			A <code>for</code> may carry an <code>else</code>, which runs when the loop finds nothing to iterate.
+			It is a small thing and it removes a whole category of <code>if xs.is_empty()</code> preamble.
+		</p>
+		<p>
+			<code>return</code> works anywhere inside a <code>for</code>, including inside the <code>else</code>.
+		</p>
+	</section>
+	<section>
+		<h1>The Stateful <code>loop</code></h1>
+		<p>
+			This is the construct with no equivalent in most languages, and it exists for a specific reason: <strong>Blood has no guaranteed tail calls.</strong>
+		</p>
+		<p>
+			So where you would write a tail-recursive accumulator function, you write:
+		</p>
+		<figure>
+			<pre><code>
+loop (i: u64 = 0, acc: u64 = 0) {
+    if i &gt; n { break acc }
+    continue(i + 1, acc + i)
+}
+			</code></pre>
+		</figure>
+		<p>
+			The <code>loop</code> header declares typed state with initial values.
+			<code>continue(…)</code> supplies the <strong>next</strong> state — all of it, in order.
+			<code>break <var>value</var></code> is the loop’s value, and the loop is an expression.
+		</p>
+		<p>
+			Three refusals you will meet:
+		</p>
+		<dl>
+			<dt><code>loop_arity_mismatch</code></dt>
+			<dd><p><code>continue(…)</code> must pass <em>every</em> piece of state. You cannot update one and leave the others.</p></dd>
+			<dt><code>infinite_loop_without_type</code></dt>
+			<dd><p>A <code>loop</code> that only continues, with no <code>break</code> and no <code>return</code>, is refused. If you genuinely want forever, write <code>while true { … }</code>.</p></dd>
+			<dt>Falling through</dt>
+			<dd><p>A stateful loop cannot fall out of the bottom with unit. It exits via <code>break</code>, <code>return</code>, or a non-unit tail expression.</p></dd>
+		</dl>
+		<p>
+			Note: <code>recur(…)</code> was the old spelling and is refused. Write <code>continue(…)</code>.
+		</p>
+	</section>
+	<section>
+		<h1><code>while</code> And <code>while … is …</code></h1>
+		<figure>
+			<pre><code>
+while at &lt; src.len() { … }
+
+while step() is .Some(v) { … }
+
+while (try v.pop()).ok() is .Some(x) { … }
+			</code></pre>
+		</figure>
+		<p>
+			<code>while expr is Pattern</code> is the draining idiom. Prefer it over a <code>loop</code> containing a <code>match</code> with a <code>break</code>.
+		</p>
+		<p>
+			One syntax trap, and it will get you: inside the header of an <code>if</code>, <code>while</code>, <code>match</code> or <code>for</code>, a brace-closure or a trailing-closure call must be <strong>parenthesised</strong>:
+		</p>
+		<figure>
+			<pre><code>
+if xs.any({ x =&gt; x &gt; 0 }) { … }     // ok
+if (xs.any { x =&gt; x &gt; 0 }) { … }    // ok
+if xs.any { x =&gt; x &gt; 0 } { … }      // syntax_error
+			</code></pre>
+		</figure>
+		<p>
+			Blood emits a targeted hint for this, because the parser cannot tell your closure’s <code>{</code> from the loop body’s <code>{</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Everything Is An Expression</h1>
+		<p>
+			<code>if</code> is an expression. <code>match</code> is an expression. <code>loop</code> is an expression.
+		</p>
+		<figure>
+			<pre><code>
+let msg = if n &gt; 10 { "many" } else { "few" }
+let kind = match s { .Circle(_) =&gt; "round", _ =&gt; "angular" }
+let total = loop (i: u64 = 0, acc: u64 = 0) { … }
+			</code></pre>
+		</figure>
+		<p>
+			Bare <code>break</code> and bare <code>return</code> yield <code>()</code>.
+			Write them bare — <code>return ()</code> is listed under “Avoid.”
+		</p>
+	</section>
+	<section>
+		<h1>What About <code>iter()</code>?</h1>
+		<p>
+			There isn’t one. <strong>No <code>Vec.iter()</code>, no <code>Map.iter()</code>.</strong>
+		</p>
+		<p>
+			The replacements:
+		</p>
+		<figure>
+			<pre><code>
+xs.map { x =&gt; x * 2 }
+xs.filter { x =&gt; x.ok }
+xs.fold(0) { acc, x =&gt; acc + x }
+xs.retain { x =&gt; x % 2 == 0 }       // in place, no new Vec
+xs.find_index { x =&gt; x &gt; 10 }
+map.for_each { k, v =&gt; … }
+[e * 2 for e in v]                   // comprehension
+			</code></pre>
+		</figure>
+		<p>
+			Note <code>retain</code>. It is the in-place version of <code>filter</code>, and the traps guide specifically tells you to prefer it, because <code>filter</code> builds a new <code>Vec</code>.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Change <code>continue(i + 1, acc + i)</code> to <code>continue(i + 1)</code>. Read <code>loop_arity_mismatch</code>.</li>
+			<li>Delete the <code>break</code> from <code>sum_to</code>. Read <code>infinite_loop_without_type</code>.</li>
+			<li>Write <code>recur(i + 1, acc)</code> instead of <code>continue(…)</code>. Read the refusal.</li>
+			<li>Inside <code>for x in mut xs</code>, call <code>xs.push(1)</code>. Read <code>aliased_loop_source</code>. Now understand why that rule has to exist.</li>
+			<li>Change <code>double_all</code>’s parameter from <code>mut xs</code> to plain <code>xs</code> and keep <code>for x in mut xs</code>. Read <code>cannot_mutate_immutable_borrow</code>.</li>
+			<li>Write <code>for x in move xs</code> and then use <code>xs</code> afterwards. Read <code>use_after_move</code>.</li>
+			<li>Write <code>if xs.any { x =&gt; x &gt; 0 } { "yes" } else { "no" }</code> without parentheses and read the hint.</li>
+			<li>Rewrite <code>first_even</code> using <code>for x in xs</code> rather than indices. Which is clearer? Which allocates?</li>
+			<li>Rewrite <code>sum_to</code> as an ordinary recursive function and call it with <code>n = 1_000_000</code>. Observe. Then understand why <code>loop</code> exists.</li>
+			<li>Use <code>for … else</code> on a range that is empty (<code>0..0</code>). Does the <code>else</code> fire?</li>
+			<li>Build a <code>Map</code> and iterate it three ways: <code>for_each</code>, <code>keys_view()</code>, and <code>entries()</code>. Work out which one clones.</li>
+			<li>Replace a <code>filter</code> with a <code>retain</code> and compare with <code>blood profile --alloc</code>.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Can I break out of a nested loop?</dt>
+			<dd>
+				<p>
+					There are no loop labels. Use <code>return</code> (which works anywhere inside a <code>for</code>), restructure into a function, or carry a flag in a stateful <code>loop</code>.
+				</p>
+			</dd>
+			<dt>Is <code>1..=n</code> inclusive?</dt>
+			<dd><p>Yes. <code>0..n</code> is exclusive, <code>1..=n</code> is inclusive.</p></dd>
+			<dt>Why does <code>xs[i]</code> trap but <code>xs.get(i)</code> not?</dt>
+			<dd>
+				<p>
+					<code>xs[i]</code> borrows and traps <code>bounds_check</code> out of range — it is the fast path, for when you have already established the index is valid.
+					<code>xs.get(i)</code> <em>fails</em> with <code>NotFound</code> and <strong>clones</strong> on a hit.
+					<code>xs.get_view(i)</code> borrows into an <code>Option</code> without cloning, and is usually what you actually want.
+				</p>
+			</dd>
+			<dt>Why is there a step budget?</dt>
+			<dd>
+				<p>
+					Compile-time code and the test interpreter run under limits, so a runaway loop fails with <code>step_budget_exceeded</code> rather than hanging your build.
+					You can also set <code>@budget(max_heap_allocs: 0)</code> on a test wrapper to assert that a code path allocates nothing — put it on the wrapper, not on a hot leaf.
+				</p>
+			</dd>
+			<dt>Do I get a queue?</dt>
+			<dd>
+				<p>
+					<code>std.VecDeque</code>. <code>for x in move v</code> drains a <code>Vec</code> FIFO, which covers the simple case.
+				</p>
+			</dd>
+			<dt>Can I iterate a <code>Map</code> in insertion order?</dt>
+			<dd>
+				<p>
+					<code>std.Map</code> keeps insertion order <em>until</em> you call <code>.remove</code>.
+					<code>.shift_remove(k)</code> preserves it, and <code>std.OrderedMap</code> preserves it unconditionally.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-08-enums-and-pattern-matching/" rel="prev">← Exercise 8: Enums and Pattern Matching</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-10-mut-and-move/" rel="next">Exercise 10: <code>mut</code> and <code>move</code> →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
