@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 7: Structs — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="derive" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="structs" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 7</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 7: Structs</h1>
+			<p>
+				defaults, spread, shorthand, companions — and deciding how a type is owned
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace shop
+
+@derive(Copy, Eq, Show)
+pub struct Point { x: i64, y: i64 }
+
+@derive(Eq, Show)
+pub struct Line {
+    sku: str
+    qty: u64 = 1
+    note: str = ""
+}
+
+pub fn Line.total(l: Line) -&gt; u64 { l.qty * 3 }
+
+pub fn moved(p: Point, dx: i64) -&gt; Point {
+    Point { x: p.x + dx, ..p }
+}
+
+pub fn relabel(l: Line, note: str) -&gt; Line {
+    Line { note, ..l }
+}
+
+test "defaults" {
+    let a = Line { sku: "widget" }
+    assert a.qty == 1
+    assert a.note == ""
+    assert a.total() == 3
+}
+
+test "spread and shorthand" {
+    let p = Point { x: 1, y: 2 }
+    assert moved(p, 5) == Point { x: 6, y: 2 }
+
+    let l = Line { sku: "bolt", qty: 4 }
+    let m = relabel(l, "urgent")
+    assert m.qty == 4 &amp;&amp; m.note == "urgent"
+}
+
+test "patterns" {
+    let p = Point { x: 3, y: 4 }
+    let Point { x, y } = p
+    assert x == 3 &amp;&amp; y == 4
+
+    let l = Line { sku: "nut", qty: 2 }
+    let Line { sku, .. } = l
+    assert sku == "nut"
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>Fields, Defaults And Spread</h1>
+		<p>
+			A field may declare a <strong>default</strong> and then be left out of a literal.
+			<code>..old</code> takes the rest from another value — and <em>moves</em> any field that is not <code>Copy</code>, so <code>old</code> is consumed.
+		</p>
+		<p>
+			<code>Line { note, ..l }</code> is shorthand: a bare name fills the field of the same name from a matching local.
+		</p>
+		<p>
+			A <strong>struct cannot contain itself inline</strong> — you get <code>unsupported_type</code>.
+			Wrapping the field in <code>Option</code> does not help, because the size is still unbounded.
+			Break the cycle with <code>Box&lt;T&gt;</code> or <code>Vec&lt;T&gt;</code>.
+			(Enums <em>can</em> recurse directly — see <a href="../exercise-08-enums-and-pattern-matching/">Exercise 8</a>.)
+		</p>
+	</section>
+	<section>
+		<h1>Methods Are Companions</h1>
+		<p>
+			There is no <code>impl</code> block for ordinary methods.
+			A function whose <strong>first parameter is the type</strong> is a companion, callable with a dot:
+		</p>
+		<figure>
+			<pre><code>
+pub fn Line.total(l: Line) -&gt; u64 { l.qty * 3 }
+
+line.total()        // same thing
+Line.total(line)    // also same thing
+			</code></pre>
+		</figure>
+		<p>
+			A dot call supplies the receiver’s <code>mut</code> automatically. You write <code>v.push(x)</code>, never <code>v.push(mut v, x)</code>.
+		</p>
+		<p>
+			Constructors are conventions, not syntax: <code>T.new</code>, <code>T.with_capacity(n)</code>, <code>T.from_*</code>, and <code>T.open</code> for a resource.
+		</p>
+	</section>
+	<section>
+		<h1>Deciding How A Type Is Owned</h1>
+		<p>
+			This is the decision that matters, and you make it <strong>once</strong>, at the type:
+		</p>
+		<dl>
+			<dt><code>@derive(Copy)</code> — copy</dt>
+			<dd>
+				<p>
+					The type is copied bitwise. Assigning it does not move it. Only for types made entirely of bits — numbers, booleans, and other <code>Copy</code> types.
+					<code>Point</code> qualifies. <code>Line</code> does not, because <code>str</code> owns heap storage.
+				</p>
+				<p>
+					Write <code>@derive(Copy)</code>, not <code>copy struct</code> — that was the old syntax and is refused.
+				</p>
+			</dd>
+			<dt><code>linear struct</code> — must be consumed exactly once</dt>
+			<dd>
+				<p>
+					For resources: file descriptors, channels, shared handles.
+					The compiler will refuse to let you drop one on the floor (<code>linear_not_consumed</code>).
+					This is <a href="../exercise-25-linear-types/">Exercise 25</a>.
+				</p>
+			</dd>
+			<dt>Anything else — affine</dt>
+			<dd>
+				<p>
+					Move it, or <code>.clone()</code> it. It is freed after its last use.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1><code>@derive</code>, And The Two Traps</h1>
+		<p>
+			<code>@derive(…)</code> writes implementations from the type’s shape, at compile time:
+		</p>
+		<figure>
+			<pre><code>
+@derive(Copy, Eq, Ord, Hash, Show, Default)
+@derive(std.Json, std.SoA, std.Draw)
+@derive(cli.Command, http.Api, sql.Row, abi.C, bind.Pack)
+			</code></pre>
+		</figure>
+		<p>
+			<strong>Trap one: never derive <code>Clone</code>.</strong>
+			<code>@derive(Clone)</code> and <code>@derive(std.Clone)</code> are refused with <code>derive_attr</code>, and writing <code>impl std.Clone</code> by hand is refused with <code>unsupported_type</code>.
+		</p>
+		<p>
+			<code>.clone()</code> is <strong>built in</strong>, and <code>std.Clone</code> is decided <em>structurally</em>: a non-<code>linear</code> type is cloneable when its fields are.
+			The same goes for <code>std.Copy</code>, <code>std.Discard</code>, <code>std.Storable</code>, <code>std.Portable</code> and <code>std.Shareable</code> — all structural, none hand-implementable.
+		</p>
+		<p>
+			<strong>Trap two: <code>==</code> only works if you ask for it.</strong>
+			<code>==</code> and <code>!=</code> dispatch through <code>std.Eq</code>, and <code>&lt; &lt;= &gt; &gt;=</code> through <code>std.Ord</code>.
+			Those are the <em>only</em> operator traits. A struct gets them by deriving or implementing them, and not otherwise.
+		</p>
+		<p>
+			And a rule the whole style guide rests on: <strong>state a fact once</strong>.
+			If you find yourself writing a <code>match</code> over an enum’s variants for the second time, derive it or build one <code>const</code> table instead. A hand-written switch over the same enum drifts.
+		</p>
+	</section>
+	<section>
+		<h1>Labelled Arguments Fill A Struct Parameter</h1>
+		<p>
+			This one surprises people, because it looks like named arguments and is not:
+		</p>
+		<figure>
+			<pre><code>
+list("ab", offset: 5)
+// means
+list("ab", .{ offset: 5 })
+			</code></pre>
+		</figure>
+		<p>
+			Labels after the positional arguments fill <strong>one struct parameter</strong>.
+			A label never names a parameter.
+			This is how Blood does optional configuration: take an options struct with defaults, and callers write the fields they care about.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Remove <code>Eq</code> from <code>Line</code>’s derive list and run the tests. Read the error on <code>==</code>.</li>
+			<li>Add <code>@derive(Copy)</code> to <code>Line</code>. Read why it is refused.</li>
+			<li>Add <code>@derive(Clone)</code> to <code>Point</code>. Read <code>derive_attr</code>. Then confirm <code>line.clone()</code> works anyway, with no derive at all.</li>
+			<li>Make a struct that contains itself: <code>struct Node { next: Node }</code>. Read <code>unsupported_type</code>. Try <code>Option&lt;Node&gt;</code> — does that help? Now try <code>Box&lt;Node&gt;</code>.</li>
+			<li>Use <code>..old</code> with a non-<code>Copy</code> struct, then use <code>old</code> again afterwards. Read <code>use_after_move</code>.</li>
+			<li>Write a struct pattern that omits a field without <code>..</code>. Read the error.</li>
+			<li>Make <code>Line</code>’s <code>qty</code> field <code>priv</code>, then try to build a <code>Line</code> literal from a different namespace.</li>
+			<li>Add <code>@derive(Default)</code> to <code>Line</code> and call <code>Line.default()</code>. What do the fields without defaults become?</li>
+			<li>Add <code>@derive(Hash)</code> and use a <code>Line</code> as a <code>Map</code> key.</li>
+			<li>Write an options struct with three defaulted fields, a function taking it as its last parameter, and call it with labels.</li>
+			<li>Run <code>blood show --expanded shop.Line</code> and look at what the derives generated.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Where do I put methods if there is no <code>impl</code> block?</dt>
+			<dd>
+				<p>
+					Anywhere in the same package and namespace. The convention is immediately after the type.
+					<code>impl</code> does exist, but it is for <em>traits</em>, not for ordinary methods.
+				</p>
+			</dd>
+			<dt>Is there inheritance?</dt>
+			<dd>
+				<p>
+					No. There is composition, there are traits, there are enums, and there is <code>service</code> + <code>layer</code> for the cases where you would reach for an interface.
+					There is also no <code>dyn</code> — no trait objects — so “a list of different shapes” is an <code>enum</code>, not a vector of boxed interfaces.
+				</p>
+			</dd>
+			<dt>What is a tuple struct?</dt>
+			<dd>
+				<p>
+					Blood does not have them, but it has tuples: <code>(a, b)</code>, read with <code>.0</code>/<code>.1</code> or destructured with <code>match p { (a, b) =&gt; … }</code>.
+					For a named single-field wrapper, use a one-field struct or a refinement type (<a href="../exercise-24-refinement-types/">Exercise 24</a>).
+				</p>
+			</dd>
+			<dt>How big is my struct?</dt>
+			<dd>
+				<p>
+					<code>std.mem.size_of&lt;T&gt;()</code> and <code>std.mem.align_of&lt;T&gt;()</code>, both available at compile time.
+					<code>@align(N)</code>, <code>@repr(C)</code>, <code>@repr(transparent)</code> and <code>std.sync.CachePadded&lt;T&gt;</code> control layout when you need it.
+				</p>
+			</dd>
+			<dt>What is <code>@derive(std.SoA)</code>?</dt>
+			<dd>
+				<p>
+					Struct-of-arrays. It generates a <code>T.SoA</code> type that stores each field in its own column, with views, iteration, <code>push</code>, <code>pop</code> and <code>swap_remove</code>.
+					For data you process in bulk, this is a large win and it costs you one attribute. See <a href="../exercise-20-derives/">Exercise 20</a>.
+				</p>
+			</dd>
+			<dt>Can I make a struct nobody else can construct?</dt>
+			<dd>
+				<p>
+					Yes: make a field <code>priv</code> (construction then stays in the declaring namespace), or mark the struct <code>@sealed</code> (literals, <code>..</code> updates and patterns all stay at home).
+					Expose a constructor function that enforces whatever invariant you care about.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-06-your-first-test/" rel="prev">← Exercise 6: Your First Test</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-08-enums-and-pattern-matching/" rel="next">Exercise 8: Enums and Pattern Matching →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
