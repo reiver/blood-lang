@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>The Repository Appears — December 12, 2026</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="anomalyco" />
+<meta name="category" content="blood" />
+<meta name="category" content="git" />
+<meta name="category" content="github" />
+<meta name="category" content="history" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">The Repository Appears</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">The Repository Appears</h1>
+			<p>
+				December 12, 2026 — an empty repository collects stars
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<code>github.com/anomalyco/blood</code> was created on <time datetime="2026-12-12">December 12, 2026</time>, at <strong>01:26:58 <abbr title="Coordinated Universal Time">UTC</abbr></strong>.
+	</p>
+	<p>
+		This date is one of the few in <a href="../">Blood’s history</a> that can be checked exactly rather than inferred, because GitHub records it:
+	</p>
+	<figure>
+		<pre><code>
+gh api repos/anomalyco/blood --jq '.created_at'
+"2026-12-12T01:26:58Z"
+		</code></pre>
+	</figure>
+	<p>
+		What was in it was a placeholder commit, and then another shortly after.
+		No compiler. No standard library. No documentation.
+	</p>
+	<section>
+		<h1>An Empty Repository With Stars On It</h1>
+		<p>
+			The repository collected stars immediately, which became its own small controversy.
+		</p>
+		<p>
+			On <a href="../the-vaporware-week/">Hacker News</a>, two days later, someone asked how an announcement they called unprovable already had about <strong>1,600 stars</strong>.
+			Another commenter called the empty repository vaporware outright.
+			After the source finally appeared, a third asked how the repository had more than <strong>5,000 stars</strong> when the first code had been added two days earlier.
+		</p>
+		<p>
+			Ten days after the public release, it had <strong>28,399</strong>.
+		</p>
+	</section>
+	<section>
+		<h1>How The Repository Is Run</h1>
+		<p>
+			Three facts about the repository’s governance are worth knowing, because they shape what kind of project this is.
+		</p>
+		<dl>
+			<dt>The default branch is <code>dev</code>, not <code>main</code>.</dt>
+			<dd>
+				<p>
+					Which matters when you go looking for a file: raw URLs want <code>dev</code>.
+				</p>
+			</dd>
+			<dt>Pull-request creation is restricted to collaborators.</dt>
+			<dd>
+				<p>
+					The README says it plainly: <em>“Bug reports and ideas are welcome in issues. We’re not taking outside pull requests.”</em>
+					Blood is open source in the licensing sense — MIT — but it is not an open <em>contribution</em> project.
+				</p>
+			</dd>
+			<dt>Security reports go through private advisories.</dt>
+			<dd>
+				<p>
+					Not public issues. The project has used this, and <a href="../first-advisories/">published sixteen advisories</a> in its first week.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			As of <time datetime="2026-12-30">December 30, 2026</time>, the repository had <strong>4,220 open issues</strong> and <strong>1,382 forks</strong>.
+			That issue count, ten days in, is itself a kind of measurement.
+		</p>
+	</section>
+	<section>
+		<h1>What Is In It Now</h1>
+		<p>
+			For orientation, the top-level layout:
+		</p>
+		<dl>
+			<dt><code>compiler/</code></dt>
+			<dd><p>The self-hosting compiler, written in Blood.</p></dd>
+			<dt><code>std/</code></dt>
+			<dd><p>The standard library, written in Blood.</p></dd>
+			<dt><code>pkg/</code></dt>
+			<dd><p>First-party packages — <code>ui</code>, <code>http</code>, <code>sql</code>, <code>bsqlite</code>, <code>tls</code>, <code>verify</code>, and dozens more.</p></dd>
+			<dt><code>apps/</code></dt>
+			<dd><p>Applications, including <code>bgrep</code>, <code>bfd</code> and <code>bjq</code>.</p></dd>
+			<dt><code>examples/</code></dt>
+			<dd><p>Small programs, plus C interop and an EasyRacer implementation.</p></dd>
+			<dt><code>docs/guide/</code></dt>
+			<dd><p>The guide cards, also printable offline with <code>blood guide</code>.</p></dd>
+			<dt><code>skills/blood/</code></dt>
+			<dd><p>Instructions for coding agents. <code>SKILL.md</code> is the densest single document about the language — if you read one file, read that one.</p></dd>
+			<dt><code>bench/</code></dt>
+			<dd><p>Benchmarks, including the WebAssembly size comparison against Rust.</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li>GitHub <abbr title="Application Programming Interface">API</abbr>, <code>repos/anomalyco/blood</code>, retrieved December 30, 2026.</li>
+			<li><code>anomalyco/blood</code> <code>README.md</code> and <code>.github/SECURITY.md</code>.</li>
+			<li>Hacker News threads of December 14 and December 22, 2026.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../the-big-commit/">Four Million Lines in One Commit</a></li>
+			<li><a href="../the-vaporware-week/">The Vaporware Week</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
