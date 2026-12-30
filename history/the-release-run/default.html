@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Ten Releases in Nine Days: Blood 0.0.19 to 0.0.28</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="aws-lc" />
+<meta name="category" content="blood" />
+<meta name="category" content="history" />
+<meta name="category" content="releases" />
+<meta name="category" content="versions" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">History</a></li>
+		<li><a href="./" aria-current="page">Ten Releases in Nine Days</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Ten Releases in Nine Days</h1>
+			<p>
+				December 22–30, 2026 — Blood 0.0.19 through 0.0.28
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<a href="../../">Blood</a> shipped <strong>ten public releases in nine days</strong>, including two on the final day.
+		The dates below come straight from the GitHub releases <abbr title="Application Programming Interface">API</abbr>.
+	</p>
+	<section>
+		<h1>The Releases</h1>
+		<dl>
+			<dt><code>v0.0.19</code> — <time datetime="2026-12-22T20:38:16Z">December 22, 20:38 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>The <a href="../version-0-0-19/">first public compiler</a>. No Windows archive.</p></dd>
+			<dt><code>v0.0.20</code> — <time datetime="2026-12-23T16:02:57Z">December 23, 16:02 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Less than twenty hours after the first.</p></dd>
+			<dt><code>v0.0.21</code> — <time datetime="2026-12-23T22:05:32Z">December 23, 22:05 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Six hours after that. Added the experimental <strong>Windows x86-64</strong> archives.</p></dd>
+			<dt><code>v0.0.22</code> — <time datetime="2026-12-24T05:33:25Z">December 24, 05:33 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Christmas Eve.</p></dd>
+			<dt><code>v0.0.23</code> — <time datetime="2026-12-25T08:48:55Z">December 25, 08:48 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Christmas Day. Shipped alongside the <a href="../first-advisories/">first batch of security advisories</a>. From v0.0.23 onward, Blood keeps its cache outside your project, in <code>~/.cache/blood</code>.</p></dd>
+			<dt><code>v0.0.24</code> — <time datetime="2026-12-26T19:17:25Z">December 26, 19:17 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Fixed the high-severity use-after-free bugs affecting versions through 0.0.23.</p></dd>
+			<dt><code>v0.0.25</code> — <time datetime="2026-12-27T06:47:00Z">December 27, 06:47 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>A patch for <strong>five regressions and bugs found after 0.0.24</strong> — including an ownership-checker error that <em>rejected valid code</em>. Twelve hours after the release it was patching.</p></dd>
+			<dt><code>v0.0.26</code> — <time datetime="2026-12-28T19:13:20Z">December 28, 19:13 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Compiler, standard library and package updates, with listed breaking changes. Shipped alongside the <a href="../first-advisories/">second batch of advisories</a>.</p></dd>
+			<dt><code>v0.0.27</code> — <time datetime="2026-12-30T03:19:07Z">December 30, 03:19 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>&nbsp;</p></dd>
+			<dt><code>v0.0.28</code> — <time datetime="2026-12-30T09:29:24Z">December 30, 09:29 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>Six hours later. The largest change of the run — see below.</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1>0.0.28: OpenSSL Out, AWS-LC In</h1>
+		<p>
+			The most consequential release of the run replaced the Linux-only <strong>OpenSSL 3</strong> backends — <code>crypto.openssl</code> and <code>tls.openssl</code> — with cross-platform, <strong>statically linked AWS-LC + Argon2</strong> backends, <code>crypto.awslc</code> and <code>tls.awslc</code>.
+		</p>
+		<p>
+			This matters more than its version number suggests, because it is the first time Blood offered a path to <em>audited</em> cryptography:
+		</p>
+		<ul>
+			<li>
+				AWS-LC is an audited, production-proven fork of BoringSSL. Blood pins SHA-256-verified static archives (AWS-LC <code>v5.19.0</code>, <code>phc-winner-argon2</code> <code>20190702</code>), symbol-prefixed, across eight targets.
+			</li>
+			<li>
+				No system OpenSSL, CMake, NASM, Perl or Go is needed, and the resulting binaries do not dynamically link <code>libssl</code> or <code>libcrypto</code>.
+			</li>
+			<li>
+				<code>tls.awslc</code> added a TLS 1.3 <em>server</em>, not just a client.
+			</li>
+			<li>
+				The project is careful to add that its own thin wrapper around AWS-LC <strong>is new and has not been audited separately</strong>.
+			</li>
+		</ul>
+		<p>
+			Blood still picks <em>no</em> default cryptography backend.
+			Packages like <code>http</code>, <code>grpc</code>, <code>pg</code>, <code>redis</code> and <code>jwt</code> ask for <code>crypto.Crypto</code> or <code>tls.Tls</code>, and you choose in <code>main</code>:
+		</p>
+		<figure>
+			<pre><code>
+provide { crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live } {
+    // http, grpc, pg, redis and jwt all use AWS-LC here
+}
+			</code></pre>
+		</figure>
+		<p>
+			The alternatives are <code>crypto.Unaudited</code> / <code>tls.Unaudited</code> — pure Blood, in progress, for tests and experiments only — and <code>tls.Disabled</code>, which rejects any TLS connection.
+		</p>
+	</section>
+	<section>
+		<h1>What This Cadence Costs You</h1>
+		<p>
+			Shipping daily into a pre-1.0 language with no backward-compatibility promise has a practical consequence for anyone trying to use it: <strong>every release can break your code</strong>, and several of these did.
+		</p>
+		<p>
+			Blood takes this seriously enough to have built tooling specifically for it:
+		</p>
+		<dl>
+			<dt><code>blood update</code></dt>
+			<dd><p>Install the latest release. Verifies SHA-256 checksums and blocks downgrades.</p></dd>
+			<dt><code>blood pkg update</code></dt>
+			<dd><p>Blood’s own packages lock to <code>refs/tags/vX.Y.Z</code>, so they must be moved too.</p></dd>
+			<dt><code>blood rewrite --to X.Y.Z --from A.B.C</code></dt>
+			<dd><p>A migration pass over your source. Previews by default; add <code>--apply</code> to write.</p></dd>
+			<dt><code>UPGRADE.md</code> and <code>api-diff.txt</code></dt>
+			<dd><p>Attached to every release. The 0.0.28 <code>api-diff.txt</code> listed 4 removed, 3 changed and 46 added signatures.</p></dd>
+			<dt><code>toolchain: "X.Y.Z"</code> in <code>workspace.blood</code></dt>
+			<dd><p>Pin the compiler. <code>blood</code> searches upward, switches before loading, and prompts before downloading.</p></dd>
+		</dl>
+		<p>
+			That is a notably mature migration story for a language this young — and it exists precisely <em>because</em> the language is moving this fast.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li>GitHub releases <abbr title="Application Programming Interface">API</abbr>, <code>repos/anomalyco/blood/releases</code>, retrieved December 30, 2026.</li>
+			<li><a href="https://github.com/anomalyco/blood/releases/tag/v0.0.28">Blood 0.0.28 release notes</a>.</li>
+			<li><a href="https://github.com/anomalyco/blood/releases/tag/v0.0.19">Blood 0.0.19 release notes</a>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">History of Blood</a> (timeline)</li>
+			<li><a href="../version-0-0-19/">Blood 0.0.19</a></li>
+			<li><a href="../first-advisories/">The First Security Advisories</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
