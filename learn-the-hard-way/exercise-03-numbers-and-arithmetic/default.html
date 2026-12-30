@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 3: Numbers and Arithmetic — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="arithmetic" />
+<meta name="category" content="blood" />
+<meta name="category" content="integer overflow" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="numbers" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 3</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 3: Numbers and Arithmetic</h1>
+			<p>
+				checked by default, no <code>as</code>, and no <code>usize</code>
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Type this in:
+	</p>
+	<figure>
+		<pre><code>
+namespace numbers
+
+pub fn add(a: u64, b: u64) -&gt; u64 { a + b }
+
+pub fn safe_add(a: u64, b: u64) -&gt; u64 { a.checked_add(b) ?? std.u64.MAX }
+
+pub fn wrap_add(a: u8, b: u8) -&gt; u8 { a.wrapping_add(b) }
+
+pub fn halve(n: i64) -&gt; i64 { n / 2 }
+
+pub fn widen(x: u8) -&gt; u64 { x.to_u64() }
+
+pub fn narrow(x: u64) -&gt; u8 { x.to_u8() }
+
+test "ordinary arithmetic" {
+    assert add(2, 3) == 5
+    assert halve(-7) == -3
+    assert halve(7) == 3
+}
+
+test "overflow is a choice" {
+    assert safe_add(std.u64.MAX, 1) == std.u64.MAX
+    assert wrap_add(250, 10) == 4
+}
+
+test "conversions never trap" {
+    assert widen(200) == 200
+    assert narrow(300) == 44
+}
+		</code></pre>
+	</figure>
+	<figure>
+		<pre><code>
+blood test
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Types</h1>
+		<p>
+			<code>u8</code>, <code>u16</code>, <code>u32</code>, <code>u64</code>,
+			<code>i8</code>, <code>i16</code>, <code>i32</code>, <code>i64</code>,
+			<code>f16</code>, <code>f32</code>, <code>f64</code>,
+			<code>bool</code>.
+		</p>
+		<p>
+			<strong>There is no <code>usize</code>.</strong>
+			Lengths and indices are <code>u64</code>, on every platform.
+			Blood also has no 128-bit integers in the core language (there is a <code>uint</code> package for big unsigned integers).
+		</p>
+		<p>
+			Numeric constants live on the type: <code>std.u64.MAX</code>, <code>std.i32.MIN</code>.
+			Note that it is <code>std.u64.MAX</code> and <em>not</em> <code>u64::MAX</code> — Blood has no <code>::</code> at all.
+		</p>
+	</section>
+	<section>
+		<h1>Overflow Traps. Everywhere.</h1>
+		<p>
+			This is the rule that catches Rust programmers.
+		</p>
+		<p>
+			In Rust, integer overflow panics in debug builds and wraps in release builds.
+			In Blood, <strong><code>+</code>, <code>-</code>, <code>*</code> and unary <code>-</code> are checked in <em>both</em> dev and release builds.</strong>
+			So are shift counts at or past the operand width, division by zero, and <code>MIN / -1</code>.
+		</p>
+		<p>
+			When one of these goes wrong, your program does not return a wrong answer. It <strong>traps</strong>:
+		</p>
+		<figure>
+			<pre><code>
+blood trap: integer_overflow
+blood trap: shift_out_of_bounds
+blood trap: division_by_zero
+			</code></pre>
+		</figure>
+		<p>
+			A trap is not a failure. You cannot <code>catch</code> it. <code>defer</code> blocks do not run.
+			A test prints <code>blood trap: <var>code</var></code> and exits 1; a built program exits <strong>101</strong>.
+			A trap means your program has a bug, and Blood’s position is that continuing with a wrong number is worse than stopping.
+		</p>
+		<p>
+			When you <em>want</em> something else, say so:
+		</p>
+		<dl>
+			<dt><code>a.checked_add(b)</code>, <code>checked_sub</code>, <code>checked_mul</code>, <code>checked_div</code></dt>
+			<dd><p>Fail instead of trapping, so you can <code>?</code> or <code>??</code> them.</p></dd>
+			<dt><code>a.wrapping_add(b)</code>, and friends</dt>
+			<dd><p>Wrap on purpose, at this one call.</p></dd>
+			<dt><code>@overflow(wrap)</code></dt>
+			<dd>
+				<p>
+					An attribute that makes addition, subtraction, multiplication and negation wrap, and masks shift counts, for the thing it is attached to.
+					Division and remainder <em>stay checked</em> even under it.
+					This is for hash functions and checksums, not for “I don’t want to think about it.”
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>There Is No <code>as</code></h1>
+		<p>
+			Blood has no cast operator. Conversions are methods: <code>x.to_u64()</code>, <code>x.to_i8()</code>, <code>x.to_f64()</code>.
+		</p>
+		<p>
+			And here is the part that will bite you if you do not read it now:
+		</p>
+		<p>
+			<strong>Integer-to-integer <code>to_*()</code> conversions are unchecked and never trap.</strong>
+		</p>
+		<ul>
+			<li>Narrowing keeps the <em>low bits</em>. <code>300u64.to_u8()</code> is <code>44</code>.</li>
+			<li>Equal width preserves the bit pattern. <code>(-4i64).to_u64()</code> is <code>std.u64.MAX - 3</code>.</li>
+			<li>Widening follows the <em>source</em> signedness: signed sources sign-extend, unsigned sources zero-extend.</li>
+		</ul>
+		<p>
+			So <code>+</code> traps on overflow but <code>.to_u8()</code> silently truncates.
+			That asymmetry is deliberate — an arithmetic overflow is almost always a bug, and a narrowing conversion is almost always something you asked for — but it means you must clamp before converting when the value might be out of range:
+		</p>
+		<figure>
+			<pre><code>
+let clamped: u64 = std.num.clamp&lt;u64&gt;(n, 0, 255)
+let byte: u8 = clamped.to_u8()
+			</code></pre>
+		</figure>
+		<p>
+			<strong>Float-to-integer</strong> conversions behave differently again: they truncate toward zero and <em>saturate</em>.
+			Any NaN becomes <code>0</code>; out-of-range values clamp to the nearest endpoint (including <code>0</code> for a negative float converted to an unsigned type).
+			If your format needs a conversion <em>error</em>, check <code>is_nan()</code> and the range yourself first.
+		</p>
+	</section>
+	<section>
+		<h1><code>untyped_literal</code></h1>
+		<p>
+			You will meet this error early. This is refused:
+		</p>
+		<figure>
+			<pre><code>
+let gap = '?' - ' '          // untyped_literal
+assert ('?' - ' ').to_u64() == 31   // untyped_literal
+			</code></pre>
+		</figure>
+		<p>
+			A literal takes its type from the slot it goes into — a declared type, a parameter type, or the other operand.
+			When there is no slot, the compiler refuses to guess:
+		</p>
+		<figure>
+			<pre><code>
+let gap: u8 = '?' - ' '
+assert gap.to_u64() == 31
+			</code></pre>
+		</figure>
+		<p>
+			The flip side is that when the type <em>is</em> known, you should <strong>omit the suffix</strong>.
+			Write <code>x + 1</code>, not <code>x + 1u64</code>. Write <code>16_777_216</code>, not <code>16777216u64</code>.
+			Underscores as digit separators are allowed and encouraged.
+		</p>
+	</section>
+	<section>
+		<h1>Character Literals Are Integers</h1>
+		<p>
+			<code>'\n'</code>, <code>','</code>, <code>'0'</code>, <code>'\u{e9}'</code> are Unicode scalar values that take the integer type of their slot:
+		</p>
+		<figure>
+			<pre><code>
+let c: u8 = ','
+let w: u32 = '\u{e9}'
+if byte == '\n' { … }
+let offset = c - 'a'
+			</code></pre>
+		</figure>
+		<p>
+			Write <code>'\n'</code>, not <code>10u8</code>. The idiom table in Blood’s own skill document is explicit about this.
+		</p>
+		<p>
+			Two constraints: there is <strong>no <code>b'x'</code></strong> syntax, and <code>u8</code> (like <code>i8</code>) <strong>rejects values above 127</strong> — because a byte above 127 is not a Unicode scalar value you can write as a character.
+		</p>
+	</section>
+	<section>
+		<h1>Mixed Widths, And The Two Exceptions</h1>
+		<p>
+			Binary operators normally require matching operand types. There are exactly two implicit widenings, both over <em>unsigned</em> integers:
+		</p>
+		<ol>
+			<li><strong>Comparisons</strong> (<code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code>) zero-extend whichever side is narrower.</li>
+			<li><strong>Shifts</strong> with an unsigned left operand zero-extend a narrower unsigned shift count.</li>
+		</ol>
+		<p>
+			So for <code>i: u32</code> and <code>x: u64</code>, both <code>i &lt; x</code> and <code>x &gt;&gt; i</code> work.
+			Arithmetic does not widen. Signed operands do not widen. Add <code>.to_u64()</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Precedence</h1>
+		<p>
+			Tightest first, left-associative except <code>??</code> and <code>=</code>:
+		</p>
+		<figure>
+			<pre><code>
+-x  !x  ~x
+*  /  %
++  -
+&lt;&lt;  &gt;&gt;
+&amp;
+^
+|
+&lt;  &lt;=  &gt;  &gt;=
+==  !=
+is
+&amp;&amp;
+||
+??
+=
+			</code></pre>
+		</figure>
+		<p>
+			Two things to notice.
+			<code>&amp;</code>, <code>^</code> and <code>|</code> bind <em>tighter</em> than comparison here, unlike C — so <code>a &amp; b == c</code> is <code>(a &amp; b) == c</code>, which is probably what you meant.
+			And <code>is</code> binds tighter than <code>??</code>, which you will care about in Exercise 14.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>
+				Write <code>add(std.u64.MAX, 1)</code> in a test and run it. Read the trap. Note that it is <em>not</em> a failure you can catch.
+			</li>
+			<li>
+				Write <code>halve(0)</code> — fine — then write a function that divides by a parameter and call it with <code>0</code>. Read <code>division_by_zero</code>.
+			</li>
+			<li>
+				Write <code>let x: u8 = 300</code>. Does it compile? What about <code>let x: u8 = 200 + 100</code>?
+			</li>
+			<li>
+				Check the claim: <code>assert (-4i64).to_u64() == std.u64.MAX - 3</code>.
+			</li>
+			<li>
+				Check the sign-extension rule. For <code>x: u32 = 0xFFFFFF80</code>, compare <code>x.to_i8().to_i32()</code> with <code>x.to_u8().to_i32()</code>.
+			</li>
+			<li>
+				Write <code>let x = 5</code> with no annotation and use it nowhere. Then use it as a <code>u64</code> and as an <code>i32</code> in the same function.
+			</li>
+			<li>
+				Try <code>let gap = '?' - ' '</code> and read <code>untyped_literal</code>. Fix it two different ways.
+			</li>
+			<li>
+				Write <code>1.0f32 * 2.0f32 + 3.0f32</code>. Blood never fuses float multiply-add — <code>a * b + c</code> rounds twice. Use <code>std.f32.fma</code> for one rounding and compare the results on a value where it matters.
+			</li>
+			<li>
+				Use <code>x.rotate_left(n)</code> on a <code>u8</code> with <code>n = 0</code>, <code>n = 8</code>, and <code>n = 9</code>. Counts are reduced modulo the width and never trap. Then try <code>x &lt;&lt; 9</code> on the same <code>u8</code> and read the difference.
+			</li>
+			<li>
+				Put <code>@overflow(wrap)</code> on a function that adds and divides. Confirm the addition wraps and the division still traps on zero.
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Isn’t checked arithmetic in release builds slow?</dt>
+			<dd>
+				<p>
+					Usually not measurably, because LLVM removes most of the checks it can prove unnecessary — and Blood feeds it extra information to help.
+					A <code>requires</code> clause, an <code>ensures</code> clause, and a loop condition like <code>while pos + 32 &lt;= data.len()</code> all let the optimiser drop bounds and overflow checks inside the body.
+					The project’s own SIMD demonstration leans entirely on this.
+				</p>
+			</dd>
+			<dt>How do I get the old wrapping behaviour everywhere?</dt>
+			<dd>
+				<p>
+					You do not, and you should not want to. <code>@overflow(wrap)</code> is per-item, on purpose.
+				</p>
+			</dd>
+			<dt>Why is <code>%</code> giving me a negative number?</dt>
+			<dd>
+				<p>
+					Because <code>/</code> truncates toward zero and <code>%</code> takes the <strong>left operand’s sign</strong>, as in C and Rust.
+					<code>-7 % 3</code> is <code>-1</code>, not <code>2</code>. If you want a mathematical modulus, write it.
+				</p>
+			</dd>
+			<dt>Can I overload <code>+</code> for my own type?</dt>
+			<dd>
+				<p>
+					No. The only operator traits are <code>std.Eq</code> (for <code>==</code> and <code>!=</code>) and <code>std.Ord</code> (for <code>&lt; &lt;= &gt; &gt;=</code>).
+					Arithmetic, bitwise and logical operators are built-ins and are not overloadable.
+					Write a method.
+				</p>
+			</dd>
+			<dt>What happened to <code>x as u8</code>?</dt>
+			<dd>
+				<p>
+					It never existed. <code>x.to_u8()</code>.
+					This is one of the clearest wins in the language — a cast is now a searchable method call, and <code>blood map --sig</code> can find all of them.
+				</p>
+			</dd>
+			<dt>Is there a decimal type?</dt>
+			<dd>
+				<p>
+					Yes — <code>pkg/decimal</code>, plus <code>pkg/rational</code> and <code>pkg/uint</code>. Add them with <code>blood pkg add decimal</code>. Do not do money in <code>f64</code>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-02-comments/" rel="prev">← Exercise 2: Comments</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-04-variables-and-names/" rel="next">Exercise 4: Variables and Names →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
