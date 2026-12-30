@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 6: Your First Test — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="assert" />
+<meta name="category" content="blood" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="testing" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 6</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 6: Your First Test</h1>
+			<p>
+				tests beside the code, and a runner that skips what cannot have changed
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Put this in <code>main.blood</code>:
+	</p>
+	<figure>
+		<pre><code>
+namespace pages
+
+pub fn page_count(rows: u64, per_page: u64) -&gt; u64 {
+    rows / per_page
+}
+
+test "exact pages" {
+    assert page_count(50, 25) == 2
+}
+
+test "a partial last page" {
+    assert page_count(51, 25) == 3
+}
+		</code></pre>
+	</figure>
+	<p>
+		Run it:
+	</p>
+	<figure>
+		<pre><code>
+blood test
+		</code></pre>
+	</figure>
+	<p>
+		The second test fails, and it should. <code>page_count</code> rounds <em>down</em>, so 51 rows at 25 per page reports 2 pages and loses a row.
+		This is the bug Blood’s own README uses as its example, and you are going to fix it.
+	</p>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+a partial last page FAILED
+  assertion_failed: 2 == 3
+2 tests, 1 passed, 1 failed
+			</code></pre>
+		</figure>
+		<p>
+			Note that it printed <strong>the values</strong>, not the source text.
+			Every <code>assert</code> is one check, and when one fails Blood shows the concrete things that did not match — truncated when long, and <code>&lt;value not shown&gt;</code> only when the value genuinely cannot be rendered.
+		</p>
+		<p>
+			Now fix it:
+		</p>
+		<figure>
+			<pre><code>
+pub fn page_count(rows: u64, per_page: u64) -&gt; u64 {
+    (rows + per_page - 1) / per_page
+}
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Where Tests Live</h1>
+		<p>
+			Three options, all valid:
+		</p>
+		<dl>
+			<dt>Inline, in the same file</dt>
+			<dd><p>What we just did. Good for small things.</p></dd>
+			<dt>A sibling <code>*_tests.blood</code> file</dt>
+			<dd>
+				<p>
+					<code>pages_tests.blood</code> beside <code>pages.blood</code>. This is the convention for anything real, and it is what <code>blood test</code>’s selection logic expects.
+					<code>*_spec.blood</code> and <code>tests.blood</code> also work.
+				</p>
+			</dd>
+			<dt>A test-only package member</dt>
+			<dd><p>For integration tests that need their own dependencies.</p></dd>
+		</dl>
+		<p>
+			One thing a <code>*_tests.blood</code> file buys you: tests in such a file may use <code>provide</code> and <code>?</code> freely.
+			That matters from <a href="../exercise-17-services/">Exercise 17</a> onward.
+		</p>
+	</section>
+	<section>
+		<h1>Which Tests Actually Run</h1>
+		<p>
+			This is the part that is different from every other language’s test runner, and it is worth understanding rather than fighting.
+		</p>
+		<p>
+			<code>blood test</code> with no arguments checks the code your tests reach, and runs the tests whose results <strong>could have changed</strong>.
+			The store knows what each test depends on. If nothing it depends on moved, it does not run.
+		</p>
+		<p>
+			When you name a target:
+		</p>
+		<ul>
+			<li>
+				Naming a <em>non-test</em> file runs its sibling <code>*_tests.blood</code> plus <strong>one hop</strong> of callers — widening further only if nothing matched and nothing was refused.
+			</li>
+			<li>
+				A bare name that would select more than <strong>500</strong> tests, or a widening of more than 500, requires <code>--all-reaching</code> (or <code>BLOOD_TEST_ALL_REACHING=1</code>).
+			</li>
+			<li>
+				<strong>No match exits <code>2</code></strong>, not 0. A green-looking run that selected nothing is an error, not a pass. This is a very good design decision.
+			</li>
+		</ul>
+	</section>
+	<section>
+		<h1><code>dbg()</code></h1>
+		<p>
+			Blood’s print-debugging tool is <code>dbg(expr)</code>. It:
+		</p>
+		<ul>
+			<li>returns <code>expr</code> unchanged, without cloning it, so you can wrap any subexpression;</li>
+			<li>prints to <strong>stderr</strong>, prefixed with <code>file:line</code>;</li>
+			<li>needs <strong>no service</strong> — no <code>needs { std.sys.Stdio }</code>;</li>
+			<li>is <strong>stripped in release builds</strong>, with a <code>warning[dbg_in_release]</code> to tell you it happened;</li>
+			<li>is <strong>refused entirely in external dependencies</strong> (<code>dbg_in_external</code>) — a library you publish must log through <code>std.Log</code> instead.</li>
+		</ul>
+		<figure>
+			<pre><code>
+pub fn page_count(rows: u64, per_page: u64) -&gt; u64 {
+    dbg((rows + per_page - 1)) / per_page
+}
+			</code></pre>
+		</figure>
+		<p>
+			It is also silent on WebAssembly, and under <code>--emit ir</code> even with <code>--dev</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Test Attributes</h1>
+		<figure>
+			<pre><code>
+@tag("slow")
+test "a big one" { … }
+
+@skip("flaky on arm64")
+test "not right now" { … }
+
+@timeout(ms: 500)
+test "must be quick" { … }
+
+@target(os: "macos")
+test "only on a Mac" { … }
+			</code></pre>
+		</figure>
+		<p>
+			<code>@target</code> takes <code>linux</code>, <code>macos</code>, <code>windows</code> or <code>wasm</code>.
+			Select tags at the command line with <code>--tag A,B</code> and exclude with <code>--skip-tag A</code>.
+		</p>
+	</section>
+	<section>
+		<h1>The Flags Worth Learning Now</h1>
+		<figure>
+			<pre><code>
+blood test --list                 # don't run, just list
+blood test -k 'partial'           # filter by name
+blood test --show-output          # don't swallow stdout/stderr
+blood test --failed               # rerun only last run's failures
+blood test --last                 # reprint the last report
+blood test --slowest 10           # the ten slowest
+blood test --dev                  # -O0 (the default)
+blood test --release              # -O3
+blood test --trace 'a partial last page'
+			</code></pre>
+		</figure>
+		<p>
+			<code>--trace</code> is the one people do not discover.
+			It runs a single test case in Blood’s interpreter and prints its last 256 events, plus the values of its locals if it traps.
+			When you are staring at a failure and cannot see why, that is the command.
+		</p>
+		<p>
+			Flags for seeded and property tests — <code>--seed</code>, <code>--seeds</code>, <code>--fuzz</code>, <code>--replay</code>, <code>--trials</code>, <code>--shrink-probes</code> — are <a href="../exercise-21-property-testing/">Exercise 21</a>.
+		</p>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Fix <code>page_count</code> and confirm both tests pass.</li>
+			<li>Now call <code>page_count(5, 0)</code> in a third test. Read the trap. Note that it is <code>division_by_zero</code> and <em>not</em> an assertion failure.</li>
+			<li>Run <code>blood test --list</code>. Then <code>blood test -k partial</code>. Then <code>blood test -k nonsense</code> and check the exit status with <code>echo $?</code>.</li>
+			<li>Move the two tests into a new file <code>main_tests.blood</code> (keeping <code>namespace pages</code>). Confirm <code>blood test</code> still finds them.</li>
+			<li>Wrap a subexpression in <code>dbg(…)</code> and run <code>blood test --show-output</code>. Then run <code>blood test --release</code> and look for the warning.</li>
+			<li>Add <code>@tag("slow")</code> to one test. Run with <code>--tag slow</code>, then with <code>--skip-tag slow</code>.</li>
+			<li>Add <code>@timeout(ms: 1)</code> to a test with a loop in it that runs long enough to trip it.</li>
+			<li>Put two <code>assert</code>s in one test, with the first one failing. Confirm Blood tells you which one.</li>
+			<li>Use <code>std.test.assert_eq("page count", got, want)</code> instead of a bare <code>assert</code> and compare the output.</li>
+			<li>Run <code>blood test --trace 'exact pages'</code> and read what it prints even on a passing test.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Does <code>assert</code> work outside a test?</dt>
+			<dd>
+				<p>
+					It uses the built-in check inside tests, or anywhere <code>std.test.Asserts</code> is in scope via <code>needs</code> or a lexical <code>provide</code>.
+					Elsewhere it <strong>traps</strong>. So an <code>assert</code> in production code is a crash, not a check — use <code>requires</code>/<code>ensures</code> (<a href="../exercise-24-refinement-types/">Exercise 24</a>) or a declared failure instead.
+				</p>
+			</dd>
+			<dt>Why did my test not run?</dt>
+			<dd>
+				<p>
+					Most likely nothing it depends on changed, so it was correctly skipped.
+					If you need to be sure, touch the code it covers, or name the target explicitly.
+					If the runner selected <em>nothing</em>, you will get exit status <code>2</code> — check for that.
+				</p>
+			</dd>
+			<dt>Do tests need a <code>fails</code> row?</dt>
+			<dd>
+				<p>
+					No. Tests infer theirs. That is why <code>assert checked(5)? == 10</code> works in a test without ceremony.
+				</p>
+			</dd>
+			<dt>How do I test a <code>main</code>?</dt>
+			<dd>
+				<p>
+					Usually you do not — you keep <code>main</code> to three lines of wiring and test what it calls.
+					Note that <code>blood test</code> checks the code the tests <em>reach</em>, and may therefore skip an untested <code>main()</code> entirely. Run <code>blood check</code> as your finish gate.
+				</p>
+			</dd>
+			<dt>Is there a coverage tool?</dt>
+			<dd>
+				<p>
+					Not a line-coverage one. Blood’s answer to “did my test actually exercise anything” is <code>verify.ReachTracker</code>, which catches <em>vacuous passes</em> by letting you declare that a condition must be hit sometimes, always, or never. See <a href="../exercise-22-model-checking/">Exercise 22</a>.
+				</p>
+			</dd>
+			<dt>What is the finish gate before I commit?</dt>
+			<dd>
+				<p>
+					The project’s own answer: <code>blood check</code> and <code>blood lint</code>, plus <code>blood build</code> if you ship a binary.
+					<code>blood test</code> alone is not enough, because it only checks reached code.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-05-strings-and-text/" rel="prev">← Exercise 5: Strings and Text</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-07-structs/" rel="next">Exercise 7: Structs →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
