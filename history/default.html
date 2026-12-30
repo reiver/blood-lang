@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>History of the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="anomaly" />
+<meta name="category" content="blood" />
+<meta name="category" content="blood-lang" />
+<meta name="category" content="history" />
+<meta name="category" content="kit langton" />
+<meta name="category" content="opencode" />
+<meta name="category" content="programming language" />
+<meta name="category" content="timeline" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">History</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">History of the Blood Programming Language</h1>
+			<p>
+				from a Halloween side-project to twenty-eight thousand stars in sixty days
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<a href="../"><strong>Blood</strong></a> is young enough that its entire history fits on one page.
+		At the time of writing it is <strong>about two months old</strong>.
+	</p>
+	<p>
+		That is itself the interesting thing about it.
+		A self-hosting compiler, a 3.6-million-line standard library, a native <abbr title="Graphical User Interface">GUI</abbr> toolkit, a SQLite implementation, a <abbr title="Transport Layer Security">TLS</abbr> stack, and a model checker — all of it arrived, in public, inside eight weeks.
+		Whether you find that impressive or alarming is most of the <a href="the-big-commit/">argument about Blood</a>.
+	</p>
+	<aside>
+		<p>
+			<strong>A note on sourcing.</strong>
+			Dates below marked ✅ were checked directly against <abbr title="Application Programming Interface">API</abbr> data from the <code>anomalyco/blood</code> repository on <time datetime="2026-12-30">December 30, 2026</time>.
+			The rest come from the project’s own posts and from press and forum coverage, and are noted on each sub-page.
+		</p>
+	</aside>
+	<section>
+		<h1>Timeline</h1>
+		<dl>
+			<dt><time datetime="2026-10-31">October 31, 2026</time> (approximately)</dt>
+			<dd>
+				<p>
+					<a href="the-rust-compiler/"><strong>Kit Langton starts building a language, and writes the first compiler in Rust.</strong></a>
+					He later says the Rust compiler “ground to a halt” after a couple of weeks — not because it did not work, but because the edit-compile-test loop had become too slow to live in.
+				</p>
+			</dd>
+			<dt><time datetime="2026-11-07">November 7, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="announcement/"><strong>Langton announces Blood on X.</strong></a>
+					Faster than Rust. Effect systems. Metaprogramming. “Zero-cost worktrees.” Semantic merging. Content-addressable code in SQLite.
+					He says he took his favourite parts of <em>Unison, Haskell, Scala, Rust, Zig, TypeScript, Koka, Elm, Swift and Lean</em> and “stirred them gently together,”
+					and sets a goal of rewriting most of Anomaly’s software in Blood within six months.
+					There is no compiler to download.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-02">December 2, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="influences/"><strong>John De Goes places Blood in a lineage.</strong></a>
+					An essay arguing that agents are better served by languages built for them puts Blood alongside Unison, Vercel Labs’ Zero, MoonBit, Vera, Bend 2 and Epic’s Verse — and argues the whole category may not be worth the cost of a new ecosystem.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-11">December 11, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="first-blood/"><strong>“First blood” — a program ships before the language does.</strong></a>
+					<code>bgrep</code> 0.1.5, a ripgrep-compatible searcher written in Blood, is released as a binary.
+					A reporter runs it against ripgrep 16 on the Linux 6.6 source tree, gets identical output, and finds it faster on most searches.
+					The compiler, the documentation and <code>bgrep</code>’s own source are all still unavailable.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-12">December 12, 2026</time> ✅</dt>
+			<dd>
+				<p>
+					<a href="the-repository/"><strong>The repository appears, and is empty.</strong></a>
+					<code>github.com/anomalyco/blood</code> is created at 01:26 <abbr title="Coordinated Universal Time">UTC</abbr>, with a placeholder commit.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-14">December 14, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="the-vaporware-week/"><strong>Hacker News calls it vaporware.</strong></a>
+					“Blood: A memory-safe systems language” draws 62 points and 44 comments.
+					The top comment reads the whole thing as marketing for OpenCode.
+					Someone asks how an unprovable announcement has 1,600 stars.
+					The name jokes begin: <em>There Will Be Blood</em>, <em>written in blood</em>, <em>Vampireware</em>.
+					The promised Monday release does not happen.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-22">December 22, 2026</time> ✅</dt>
+			<dd>
+				<p>
+					<a href="version-0-0-19/"><strong>Blood 0.0.19 — the first public compiler.</strong></a>
+					Published at 20:38 <abbr title="Coordinated Universal Time">UTC</abbr> under the MIT license.
+					Self-hosting: the compiler and standard library are written in Blood.
+					The release notes lead with a warning — early pre-alpha, no backward compatibility before 1.0, cryptography and <abbr title="Transport Layer Security">TLS</abbr> unaudited.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-22">December 22, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="the-big-commit/"><strong>Four million lines in one commit.</strong></a>
+					The history does not arrive as history. It arrives as a drop.
+					A Lobsters submission scores −4 with 23 spam flags; one commenter calls it “obvious slop”.
+					The Hacker News thread reaches 645 points and 323 comments, and Langton shows up in it: <em>“wait. before you hurt me. watch the cool video.”</em>
+					Asked about tradeoffs, he answers: <em>“I’m still trying to figure that out.”</em>
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-23">December 23</time> – <time datetime="2026-12-30">December 30, 2026</time> ✅</dt>
+			<dd>
+				<p>
+					<a href="the-release-run/"><strong>Ten releases in nine days.</strong></a>
+					0.0.20 and 0.0.21 on the 23rd, then roughly one a day: 0.0.22, 0.0.23, 0.0.24, 0.0.25, 0.0.26, and 0.0.27 and 0.0.28 both on the 30th.
+					0.0.25 is a patch for five regressions found in 0.0.24, one of them an ownership-checker bug that rejected valid code.
+					0.0.28 rips out the OpenSSL backends and replaces them with statically linked AWS-LC.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-25">December 25, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="power-in-the-blood/"><strong>“Power in the Blood” — Langton explains himself for ninety minutes.</strong></a>
+					On the <em>Happy Path Programming</em> podcast he says he thinks he started on Halloween; that the first compiler was Rust and he had not decided at the outset to self-host;
+					that he first tried a Hylo-style mutable-value-semantics design and abandoned it because automatic reference counting would not be fast enough;
+					and that “over 55 deep seeks were deployed in this project.”
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-25">December 25</time> and <time datetime="2026-12-28">December 28, 2026</time> ✅</dt>
+			<dd>
+				<p>
+					<a href="first-advisories/"><strong>The first security advisories: use-after-free in safe code.</strong></a>
+					Sixteen advisories across two batches.
+					Five are high-severity memory-safety holes in programs the ownership checker <em>accepted</em>.
+					The project’s security policy had already said the checker “still accepts some unsafe programs”; now there were numbers on it.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-29">December 29, 2026</time></dt>
+			<dd>
+				<p>
+					<a href="minimum-viable-compiler/"><strong>“A minimum viable compiler.”</strong></a>
+					Langton writes that what shipped is a minimum viable compiler, that the language is “nowhere near its final form,” and that the team is working on replacing the LLVM backend.
+				</p>
+			</dd>
+			<dt><time datetime="2026-12-30">December 30, 2026</time> ✅</dt>
+			<dd>
+				<p>
+					<strong>Where things stand.</strong>
+					28,399 stars. 1,382 forks. 4,220 open issues. Latest release <code>v0.0.28</code>.
+					Still early pre-alpha. Still not taking outside pull requests.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>The Shape Of It</h1>
+		<p>
+			Three things about this history are worth saying plainly, because they are what people actually argue about.
+		</p>
+		<section>
+			<h1>It was built with agents, and that is the point</h1>
+			<p>
+				Langton has not been coy about this.
+				He has described the work as a swarm of agents, to the point where he was “no longer directly operating the tools.”
+				One account has the first compiler written in about twelve hours.
+			</p>
+			<p>
+				This is also the stated <em>motivation</em> for several of Blood’s design choices.
+				Fast incremental checking, declared effects, tests beside code, a single binary that checks and tests and lints and builds — these are all things that make a tight loop possible, and a tight loop is what an agent needs even more than a human does.
+				Langton’s own framing of why the Rust compiler was abandoned is exactly this: the loop got too slow.
+			</p>
+		</section>
+		<section>
+			<h1>The benchmark numbers are the project’s own</h1>
+			<p>
+				Nearly every speed figure you will read about Blood — 2.37× ripgrep, 15× jq, 1.42× simdjson — comes from Anomaly.
+				Independent re-runs have been mixed.
+				One reviewer found ripgrep <em>faster</em> on the headline log benchmark once <code>bgrep</code>’s ~37 ms of startup was counted.
+				ripgrep’s own author pointed out on Hacker News that the published timings are extremely short runs, and that pinning ripgrep to a single thread would beat them.
+			</p>
+			<p>
+				The most careful outside test — six models porting a fast Rust B-tree — found that two ports beat the original, but that the <em>same redesigns rewritten back into Rust</em> were as fast or faster.
+				The gain was in the redesign, not the language.
+			</p>
+		</section>
+		<section>
+			<h1>“Early pre-alpha” is not a formality</h1>
+			<p>
+				It is easy to read the warning banner as boilerplate. It is not.
+				Within six days of the first public release, the project shipped five high-severity advisories for use-after-free bugs in code the compiler had <em>accepted as safe</em>.
+				Memory safety is the headline feature, and it is the thing that was most visibly incomplete.
+			</p>
+			<p>
+				This is not a knock on the project, which disclosed all of it.
+				It is a reason to believe the README when it tells you not to ship this yet.
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>Index</h1>
+		<ul>
+			<li><a href="announcement/">The Announcement</a> — November 7, 2026</li>
+			<li><a href="first-advisories/">The First Security Advisories</a> — December 25 &amp; 28, 2026</li>
+			<li><a href="first-blood/">First Blood</a> — December 11, 2026</li>
+			<li><a href="influences/">Influences on Blood</a></li>
+			<li><a href="minimum-viable-compiler/">“A Minimum Viable Compiler”</a> — December 29, 2026</li>
+			<li><a href="power-in-the-blood/">“Power in the Blood”</a> — December 25, 2026</li>
+			<li><a href="the-big-commit/">Four Million Lines in One Commit</a> — December 22, 2026</li>
+			<li><a href="the-release-run/">Ten Releases in Nine Days</a> — December 22–30, 2026</li>
+			<li><a href="the-repository/">The Repository Appears</a> — December 12, 2026</li>
+			<li><a href="the-rust-compiler/">The Rust Compiler</a> — October–November 2026</li>
+			<li><a href="the-vaporware-week/">The Vaporware Week</a> — December 14, 2026</li>
+			<li><a href="version-0-0-19/">Blood 0.0.19</a> — December 22, 2026</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood (the language)</a></li>
+			<li><a href="../learn-the-hard-way/">Learn Blood The Hard Way</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
