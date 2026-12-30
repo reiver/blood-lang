@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 5: Strings and Text — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="interpolation" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="strings" />
+<meta name="category" content="utf-8" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 5</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 5: Strings and Text</h1>
+			<p>
+				<code>str</code> is UTF-8, 24 bytes, and sometimes free
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace text
+
+pub struct User { name: str, age: u64 }
+
+pub fn label(u: User) -&gt; str {
+    "${u.name} (${u.age + 1})"
+}
+
+pub fn build(parts: Vec&lt;str&gt;) -&gt; str {
+    let out: str = ""
+    for p in parts {
+        out.push(p)
+        out.push(", ")
+    }
+    out
+}
+
+pub fn shout(s: str) -&gt; str {
+    let out: str = ""
+    out.push(s.trim())
+    out.push("!")
+    out
+}
+
+test "interpolation" {
+    let u = User { name: "ada", age: 35 }
+    assert label(u) == "ada (36)"
+}
+
+test "building" {
+    assert build(["a", "b"]) == "a, b, "
+    assert shout("  hi  ") == "hi!"
+}
+
+test "slicing and searching" {
+    let s = "hello, world"
+    assert s.len() == 12
+    assert s.starts_with("hello")
+    assert s.contains(", ")
+    assert s[7..] == "world"
+    assert s[..5] == "hello"
+    assert std.text.join(s.split(", "), "-") == "hello-world"
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>What A <code>str</code> Is</h1>
+		<p>
+			A <code>str</code> is <strong>UTF-8 text</strong>, and on a 64-bit machine the value is <strong>24 bytes</strong>.
+		</p>
+		<p>
+			If the text is <strong>23 bytes or fewer, it lives inline</strong> in those 24 bytes and never touches the heap.
+			This is why so much string handling in Blood is allocation-free without you doing anything clever.
+		</p>
+		<p>
+			A plain <code>str</code> <em>owns</em> its storage. A <code>view str</code> borrows someone else’s.
+			Slicing produces a view: <code>s[a..b]</code> does not copy. To keep it — in a field, or in a <code>Vec&lt;str&gt;</code> — write <code>s[a..b].clone()</code> or <code>.to_owned()</code>.
+		</p>
+		<p>
+			There is no <code>String</code>/<code>&amp;str</code> split, and no <code>Substring</code>.
+			There is <code>str</code>, there is <code>view str</code>, and for bytes there is <code>std.bytes.Bytes</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Interpolation, And Its Four Traps</h1>
+		<p>
+			<code>$name</code> inserts a variable; <code>${expr}</code> inserts any expression whose type implements <code>Show</code>.
+		</p>
+		<ol>
+			<li>
+				<p>
+					<strong>A bare <code>$name</code> stops at the first character a name cannot contain.</strong>
+					<code>"$user.name"</code> is the variable <code>user</code>, then the literal text <code>.name</code>.
+					Write <code>"${user.name}"</code>.
+					Likewise <code>"$ay"</code> looks for a variable called <code>ay</code>; you wanted <code>"${a}y"</code>.
+				</p>
+			</li>
+			<li>
+				<p>
+					<strong>Keywords are refused.</strong> <code>"$if"</code> will not compile, and neither will <code>"$_"</code>.
+					For a variable actually named <code>if</code>, write <code>"${r#if}"</code>.
+				</p>
+			</li>
+			<li>
+				<p>
+					<strong><code>$$</code> is a literal dollar</strong>, and <code>\$</code> is <em>not</em> an escape.
+					<code>"$$name"</code> is the text <code>$name</code>. A <code>$</code> before anything that cannot start a name is just a dollar: <code>"5$"</code> and <code>"$5"</code> are both fine.
+				</p>
+			</li>
+			<li>
+				<p>
+					<strong>A derived <code>Show</code> prints the qualified variant name.</strong>
+					<code>"${status}"</code> on a derived enum gives you <code>Status.Open</code>, not <code>Open</code>.
+				</p>
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>There Is No <code>+</code></h1>
+		<p>
+			You cannot concatenate strings with <code>+</code>. The alternatives, in rough order of preference:
+		</p>
+		<dl>
+			<dt>Interpolate</dt>
+			<dd><p><code>"hi $name (${n + 1})"</code> — one allocation, or none if it fits inline.</p></dd>
+			<dt><code>s.push(t)</code></dt>
+			<dd><p>Appends in place. Also <code>std.text.push_u64(mut s, n)</code> and <code>push_i64</code>.</p></dd>
+			<dt><code>std.text.join(parts, sep)</code></dt>
+			<dd><p>For a <code>Vec&lt;str&gt;</code>.</p></dd>
+			<dt><code>std.bytes.Bytes</code></dt>
+			<dd>
+				<p>
+					For hot loops and anything byte-oriented. Build with <code>push_byte</code>, <code>push_bytes</code>, <code>push_str</code>, <code>push_u64</code>;
+					finish with <code>b.to_str()?</code> (validates UTF-8, copies) or <code>Bytes.into_str(move b)</code> (validates, transfers storage, no copy).
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Raw And Block Strings</h1>
+		<figure>
+			<pre><code>
+let path = r"C:\Users\ada\notes.txt"
+let pattern = r#"he said "hi""#
+
+let message = """
+    Dear Ada,
+
+    The $thing is ready.
+    """
+			</code></pre>
+		</figure>
+		<p>
+			<code>r"…"</code> and <code>r#"…"#</code> are <strong>verbatim</strong> — no escapes, <em>and no interpolation</em>.
+		</p>
+		<p>
+			<code>"""</code> block strings need a newline right after the opener, strip the closing line’s indentation and the newline before it — and <strong>do</strong> still interpolate.
+		</p>
+	</section>
+	<section>
+		<h1>The UTF-8 Rule That Will Trap You</h1>
+		<p>
+			Slicing a <code>str</code> is checked. If <code>a</code> or <code>b</code> falls in the middle of a multi-byte character, your program <strong>traps</strong>:
+		</p>
+		<figure>
+			<pre><code>
+blood trap: utf8_boundary
+			</code></pre>
+		</figure>
+		<p>
+			Three defences:
+		</p>
+		<ul>
+			<li><code>s.is_char_boundary(i)</code> asks.</li>
+			<li><code>s.floor_char_boundary(i)</code> moves back to a safe index.</li>
+			<li>For text from outside your program, collect bytes in a <code>std.bytes.Bytes</code> and call <code>bytes.to_str()?</code> once, which <em>fails</em> with <code>Malformed { at }</code> instead of trapping.</li>
+		</ul>
+		<p>
+			A related one: <code>s.push_byte(b)</code> accepts <strong>ASCII only</strong>, and violates a <code>requires</code> clause otherwise.
+		</p>
+		<p>
+			And when you have arbitrary bytes that might not be valid UTF-8, <code>std.text.from_utf8_lossy(bytes)</code> gives you an owned <code>str</code> with <code>U+FFFD</code> in the bad spots.
+			Note that <code>std.sys.Fs.read_text</code> <em>fails</em> on non-UTF-8 input — use <code>read</code> and handle the bytes yourself if that is a possibility.
+		</p>
+	</section>
+	<section>
+		<h1>Characters</h1>
+		<p>
+			<code>s.chars()</code> gives you <code>std.text.Chars</code>. A <code>Char</code> is a refined <code>u32</code>, so <code>let u: u32 = c</code> works directly.
+		</p>
+		<p>
+			There is no <code>char</code> type in the C sense, and no <code>b'x'</code> byte literal.
+			A single-quoted literal (<code>'\n'</code>, <code>','</code>, <code>'\u{e9}'</code>) takes the integer type of its slot — see <a href="../exercise-03-numbers-and-arithmetic/">Exercise 3</a>.
+		</p>
+	</section>
+	<section>
+		<h1>The <code>str</code> Methods You Will Use</h1>
+		<figure>
+			<pre><code>
+.len()  .byte(i)  .is_empty()
+.starts_with(t)  .ends_with(t)  .contains(t)
+.find(t)  .find_from(t, i)       // fail NotFound
+.trim()  .split(t)  .lines()  .replace(a, b)
+.push(t)                          // mut
+.clone()  .to_owned()
+.chars()  .is_char_boundary(i)  .floor_char_boundary(i)
+
+std.text.join(parts, sep)
+std.text.show&lt;T&gt;(value)
+std.text.from_utf8(vec)  std.text.from_utf8_slice(slice)
+std.text.from_utf8_lossy(bytes)
+std.text.split_views(s, sep)      // Vec&lt;view str&gt; — no copies
+std.text.ascii_lower_str(s)  std.text.eq_ignore_ascii_case(a, b)
+			</code></pre>
+		</figure>
+		<p>
+			Note <code>std.text.split_views</code>. It returns <code>Vec&lt;view str&gt;</code> — borrowed slices of the original, with no allocation per piece.
+			<code>s.split(t)</code> returns <code>Vec&lt;str&gt;</code>, which allocates. Pick deliberately.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Change <code>label</code> to use <code>"$u.name"</code> instead of <code>"${u.name}"</code>. Run the test and read what you actually got.</li>
+			<li>Write <code>let s = "a" + "b"</code> and read the refusal.</li>
+			<li>Make a <code>str</code> that is exactly 23 bytes, and one that is 24. There is no way to observe the difference from inside the language — which is the point — but note where the boundary is.</li>
+			<li>Slice a string containing an emoji in the middle of the emoji. Read <code>utf8_boundary</code>. Then do the same with <code>floor_char_boundary</code> first.</li>
+			<li>Try <code>"$$"</code>, <code>"$$name"</code>, <code>"$$${n}"</code> and <code>"\$"</code>. Predict each before you run it.</li>
+			<li>Write a <code>"""</code> block string that starts on the same line as the <code>"""</code>. Read the error.</li>
+			<li>Put <code>$name</code> inside an <code>r"…"</code> raw string. Confirm it does not interpolate.</li>
+			<li>Build the same comma-joined string three ways: with <code>push</code>, with <code>std.text.join</code>, and with a <code>std.bytes.Bytes</code>. Then use <code>blood bench</code> to compare them on a thousand elements.</li>
+			<li>Compare <code>s.split(",")</code> with <code>std.text.split_views(s, ",")</code>. Try to store a view from the second one beyond the lifetime of <code>s</code>, and read <code>view_escapes</code>.</li>
+			<li>Derive <code>Show</code> on an enum and interpolate a value of it. Note the qualified name in the output.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>How do I format a number with padding or to N decimal places?</dt>
+			<dd>
+				<p>
+					Interpolation has no format specifiers. Use the helpers: <code>std.text.push_u64</code>, <code>std.enc.hex_str</code>, <code>Vec.push_hex(x, width, std.enc.Case)</code>, and the <code>decimal</code> package for fixed-point.
+					For anything elaborate, build it into a <code>std.bytes.Bytes</code>.
+				</p>
+			</dd>
+			<dt>Why does <code>s.len()</code> give me a number bigger than the characters I see?</dt>
+			<dd>
+				<p>
+					It counts <strong>bytes</strong>, not characters or grapheme clusters. <code>s.chars()</code> walks characters.
+					Grapheme clusters are a <code>pkg/ui</code> and <code>pkg/terminal</code> concern.
+				</p>
+			</dd>
+			<dt>Is <code>s.len</code> (no parens) still allowed?</dt>
+			<dd>
+				<p>
+					Yes, on <code>str</code> and slices, but it is listed under “Avoid.” Write <code>s.len()</code> everywhere, so that all four collection types read the same.
+				</p>
+			</dd>
+			<dt>Can I index a string by character?</dt>
+			<dd>
+				<p>
+					No. <code>s[i..j]</code> indexes by byte and checks the boundary. For character-by-character work, use <code>s.chars()</code>.
+				</p>
+			</dd>
+			<dt>What about regular expressions?</dt>
+			<dd>
+				<p>
+					<code>blood pkg add regex</code>. There is also <code>fuzzy</code>, <code>diff</code> and <code>syntax</code>.
+					Check <code>blood pkg search</code> before writing a parser by hand — this is the official advice and it is good advice.
+				</p>
+			</dd>
+			<dt>Why does my <code>Map&lt;str, …&gt;</code> feel risky with user input?</dt>
+			<dd>
+				<p>
+					Because it is. <code>std.Map</code> and <code>std.Set</code> are <strong>unseeded</strong> and not HashDoS-safe.
+					For untrusted keys, use <code>std.SecureMap</code>. This is in the security policy, not just the style guide.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-04-variables-and-names/" rel="prev">← Exercise 4: Variables and Names</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-06-your-first-test/" rel="next">Exercise 6: Your First Test →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
