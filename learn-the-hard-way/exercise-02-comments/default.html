@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 2: Comments — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="comments" />
+<meta name="category" content="documentation" />
+<meta name="category" content="learn the hard way" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 2</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 2: Comments</h1>
+			<p>
+				two kinds, and one that is refused on purpose
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Type this into <code>main.blood</code>:
+	</p>
+	<figure>
+		<pre><code>
+namespace hello
+
+/// Greets someone by name.
+///
+/// The greeting is always lowercase.
+pub fn greet(name: str) -&gt; str {
+    // Interpolation builds a new owned `str`.
+    "hello, $name" // Up to 23 bytes stays inline.
+}
+
+/// A line item in a shopping cart.
+pub struct Line {
+    /// The stock-keeping unit.
+    sku: str
+    /// How many. Defaults to one.
+    qty: u64 = 1
+}
+
+test "greets" {
+    assert greet("blood") == "hello, blood"
+}
+		</code></pre>
+	</figure>
+	<p>
+		Then run:
+	</p>
+	<figure>
+		<pre><code>
+blood check
+blood show --docs hello.greet
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Rules</h1>
+		<dl>
+			<dt><code>//</code> — an ordinary comment</dt>
+			<dd>
+				<p>
+					Runs to the end of the line. That is all it does.
+				</p>
+			</dd>
+			<dt><code>///</code> — a documentation comment</dt>
+			<dd>
+				<p>
+					Goes <em>above</em> a definition, and documents it.
+					Works on functions, structs, enums, struct fields, traits, services and more.
+					<code>blood show --docs</code> prints it back to you.
+				</p>
+			</dd>
+			<dt><code>/* */</code> — <strong>refused</strong></dt>
+			<dd>
+				<p>
+					Not “discouraged”. Not “unidiomatic”. The parser rejects it with <code>syntax_error</code>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Why No Block Comments?</h1>
+		<p>
+			This surprises people, so it is worth taking seriously rather than treating as a quirk.
+		</p>
+		<p>
+			Block comments have two well-known problems.
+			They do not nest cleanly (a <code>/* */</code> inside a <code>/* */</code> either breaks or needs special handling, and languages disagree about which).
+			And they are the standard way people <em>comment out</em> large regions of code — which is a habit Blood’s whole design is pushing against, because dead commented-out code is invisible to <code>blood lint --dead</code>, invisible to the type checker, and silently rots.
+		</p>
+		<p>
+			Blood’s position is that if you want to disable code, you should delete it (you have version control) or guard it (<code>if false { … }</code> still type-checks, which is the point).
+		</p>
+		<p>
+			Whether you agree is a matter of taste. The compiler’s position is not negotiable.
+		</p>
+	</section>
+	<section>
+		<h1>Doc Comments Are Not Decoration</h1>
+		<p>
+			In most languages, doc comments are for a documentation website you will generate later and nobody will read.
+		</p>
+		<p>
+			In Blood they are a primary interface, because <strong>there is no documentation website</strong>.
+			The way you look things up is:
+		</p>
+		<figure>
+			<pre><code>
+blood show --docs std.sys.Fs
+blood show --docs std.time.parse_rfc3339
+blood show --sig std.text.join
+blood map --sig 'std.text.*'
+blood map --sig 'std.*gzip*'
+blood map --docs --outline std/bytes.blood
+			</code></pre>
+		</figure>
+		<p>
+			So a <code>///</code> you write is what you — or your teammate, or an agent working in your repository — will read at three in the morning.
+			That is a better reason to write them than any style guide.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood check
+ok
+
+$ blood show --docs hello.greet
+pub fn greet(name: str) -&gt; str
+
+Greets someone by name.
+
+The greeting is always lowercase.
+			</code></pre>
+		</figure>
+		<p>
+			(The exact layout varies by release.)
+		</p>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>
+				Add a <code>/* this is a block comment */</code> anywhere in the file and run <code>blood check</code>. Read the error. Remove it.
+			</li>
+			<li>
+				Try a nested one: <code>/* a /* b */ c */</code>. Note that the error is not any more helpful.
+			</li>
+			<li>
+				Move the <code>///</code> comment from above <code>greet</code> to <em>inside</em> the function body. Does it still compile? Does <code>blood show --docs</code> still find it?
+			</li>
+			<li>
+				Put a <code>///</code> comment above a <code>test</code> block.
+			</li>
+			<li>
+				Run <code>blood show --docs std.sys.Fs</code> and read it. Then <code>blood show --docs std.sys.Fs.write_atomic</code>. Then <code>blood show --sig --callers hello.greet</code>.
+			</li>
+			<li>
+				Run <code>blood map --outline main.blood</code> to see the structure of your own file.
+			</li>
+			<li>
+				Write a doc comment containing a code example in backticks. Does anything render it? (It does not — but the convention is worth adopting anyway, because <code>std</code> uses it.)
+			</li>
+			<li>
+				Comment out the body of <code>greet</code> with <code>//</code> on every line, leaving the function empty. What error do you get — and is it about comments, or about return types?
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is there a <code>//!</code> for module-level docs?</dt>
+			<dd>
+				<p>
+					No. <code>///</code> above a definition is the whole system.
+					For a package overview, the convention in Blood’s own repository is a <code>README.md</code> beside the code.
+				</p>
+			</dd>
+			<dt>Can I use <code>///</code> on a <code>namespace</code> line?</dt>
+			<dd>
+				<p>
+					A <code>namespace</code> is a declaration that applies to following items rather than a definition in its own right, so documenting it is not the mechanism. Document the items.
+				</p>
+			</dd>
+			<dt>What about <code>TODO</code> comments?</dt>
+			<dd>
+				<p>
+					Ordinary <code>//</code> comments, and nothing special happens to them.
+					Blood’s own contributing guidance says that when something annoys you, you should file an issue rather than leave a comment and work around it — which is a culture preference, not a compiler rule.
+				</p>
+			</dd>
+			<dt>Does the compiler lint my doc comments?</dt>
+			<dd>
+				<p>
+					<code>blood lint</code> has grown a number of naming and vocabulary rules (it will complain about <code>Ctx</code>, <code>Ctrl</code> and <code>Err</code> suffixes, for instance), but your prose is your own.
+				</p>
+			</dd>
+			<dt>Why did my <code>//</code> comment change the meaning of a line?</dt>
+			<dd>
+				<p>
+					It did not, but something adjacent might have. Blood has a real whitespace rule you will meet later:
+					a line starting with <code>-x</code> or <code>|x</code> written tight against the operand <em>starts a new statement</em>.
+					Put a space in (<code>- x</code>, <code>| x</code>) to continue the previous line.
+					This bites when you reformat around a comment.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-01-a-good-first-program/" rel="prev">← Exercise 1: A Good First Program</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-03-numbers-and-arithmetic/" rel="next">Exercise 3: Numbers and Arithmetic →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
