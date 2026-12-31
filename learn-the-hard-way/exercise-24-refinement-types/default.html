@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 24: Refinement Types and Contracts — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="contracts" />
+<meta name="category" content="ensures" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="refinement types" />
+<meta name="category" content="requires" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 24</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 24: Refinement Types and Contracts</h1>
+			<p>
+				<code>where</code>, <code>requires</code>, <code>ensures</code> — and exactly how much they prove
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace refine
+
+pub type Month = u8 where self &gt;= 1 &amp;&amp; self &lt;= 12
+pub type Percent = u64 where self &lt;= 100
+
+pub fn quarter(m: Month) -&gt; str {
+    match m {
+        1 | 2 | 3 =&gt; "Q1",
+        4 | 5 | 6 =&gt; "Q2",
+        7 | 8 | 9 =&gt; "Q3",
+        10 | 11 | 12 =&gt; "Q4",
+    }
+}
+
+pub fn midpoint(lo: u64, hi: u64) -&gt; u64
+    requires lo &lt;= hi
+    ensures { r =&gt; r &gt;= lo &amp;&amp; r &lt;= hi }
+{
+    lo + (hi - lo) / 2
+}
+
+test "months" {
+    assert quarter(1) == "Q1"
+    assert quarter(12) == "Q4"
+    assert Month.check(13) == .None
+    assert Month.check(7) == .Some(7)
+}
+
+test "midpoint" {
+    assert midpoint(0, 10) == 5
+    assert midpoint(4, 4) == 4
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>Refinement Types (<code>where</code>)</h1>
+		<figure>
+			<pre><code>
+type Month = u8 where self &gt;= 1 &amp;&amp; self &lt;= 12
+			</code></pre>
+		</figure>
+		<p>
+			A <code>where</code> clause narrows what a type accepts. The checker does what it can statically:
+		</p>
+		<ul>
+			<li>
+				For a <strong>literal</strong>, it proves or refutes the rule at compile time.
+				<code>quarter(13)</code> <strong>does not compile</strong>.
+			</li>
+			<li>
+				For a value <strong>guarded on its path</strong> — inside <code>if n &lt;= 100 { … }</code> — it can also prove it.
+			</li>
+			<li>
+				Where it cannot prove it, you get <code>type_mismatch</code>, and the message names your two options.
+			</li>
+		</ul>
+		<figure>
+			<pre><code>
+Percent(n)         // traps if n is out of range
+Percent.check(n)   // -&gt; Option&lt;Percent&gt;
+			</code></pre>
+		</figure>
+		<p>
+			So the rule is: <strong>prove it where the compiler can, check it at the boundary where it cannot.</strong>
+			Validate once, at the edge of your program, and then carry the refined type inwards — and every function downstream gets the guarantee for free, with no repeated checks.
+		</p>
+		<p>
+			Notice what that did to <code>quarter</code>: the <code>match</code> has <strong>no wildcard arm and no error case</strong>, because the type says those cannot happen.
+			That is the payoff.
+		</p>
+		<p>
+			A detail worth knowing: a <code>Char</code> in <code>std.text</code> is itself a refined <code>u32</code>, which is why <code>let u: u32 = c</code> just works.
+		</p>
+	</section>
+	<section>
+		<h1>Contracts (<code>requires</code>, <code>ensures</code>)</h1>
+		<figure>
+			<pre><code>
+fn midpoint(lo: u64, hi: u64) -&gt; u64
+    requires lo &lt;= hi
+    ensures { r =&gt; r &gt;= lo &amp;&amp; r &lt;= hi }
+{ … }
+			</code></pre>
+		</figure>
+		<dl>
+			<dt><code>requires</code> — an entry condition</dt>
+			<dd>
+				<p>
+					A failure traps with <code>RequiresViolation</code>, <strong>blaming the caller</strong> and naming the call site.
+					A trivially-violated unsigned literal may be rejected <em>statically</em>, with <code>contract_violation_static</code>.
+				</p>
+			</dd>
+			<dt><code>ensures { r =&gt; … }</code> — an exit condition</dt>
+			<dd>
+				<p>
+					A failure traps with <code>EnsuresViolation</code>, <strong>blaming the callee</strong>.
+					It is <em>skipped</em> when the function exits via <code>fail</code>.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			The restrictions:
+		</p>
+		<ul>
+			<li>Clauses must be <strong>pure, total <code>bool</code> expressions</strong>. No side effects, no failures, no <code>needs</code>.</li>
+			<li>They work on <strong>free functions only</strong> — not on trait or <code>impl</code> methods, not on services or layers, not on intrinsics.</li>
+			<li><code>ensures {}</code> (empty) is rejected. (The legacy <code>ensures |r| cond</code> still parses.)</li>
+		</ul>
+	</section>
+	<section>
+		<h1>The Part Everyone Gets Wrong</h1>
+		<p>
+			<strong>These are not proofs.</strong>
+		</p>
+		<p>
+			Blood’s own security policy says it in one line:
+		</p>
+		<blockquote>
+			<p>
+				<strong>Contracts:</strong> <code>requires</code> and <code>ensures</code> are checked while the program runs. They are not proofs.
+			</p>
+		</blockquote>
+		<p>
+			A <code>requires</code> that fails does not refuse to compile — it traps at runtime, in production, at exit code 101.
+			If you want an actual proof over a state space, that is <a href="../exercise-22-model-checking/">Exercise 22</a>.
+			If you want a search for counterexamples, that is <a href="../exercise-21-property-testing/">Exercise 21</a>.
+		</p>
+		<p>
+			What contracts <em>are</em> good for is three things:
+		</p>
+		<ol>
+			<li><strong>Documentation the compiler enforces.</strong> A <code>requires lo &lt;= hi</code> is a precondition that cannot go stale.</li>
+			<li><strong>Blame assignment.</strong> A <code>RequiresViolation</code> names the caller. That is a materially better bug report than a wrong answer three stack frames later.</li>
+			<li><strong>Optimisation.</strong> See below.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Contracts Make Code Faster</h1>
+		<p>
+			This is the non-obvious benefit, and it is real.
+		</p>
+		<p>
+			<code>requires</code> and <code>ensures</code> clauses <strong>feed the bounds prover and the LLVM optimiser</strong>, which then eliminates redundant checks <em>inside</em> the function body.
+		</p>
+		<p>
+			Blood’s arithmetic is checked in both dev and release builds, and its indexing is bounds-checked.
+			Anything that lets the optimiser prove a check unnecessary removes it.
+			The same effect is why this loop compiles to clean AVX2:
+		</p>
+		<figure>
+			<pre><code>
+fn has_byte(data: [u8], b: u8) -&gt; bool {
+    let needle = std.simd.u8x32.splat(b)
+    let pos: u64 = 0
+    while pos + 32 &lt;= data.len() {
+        let block = std.simd.u8x32.load(data, pos)
+        if (block == needle).any() { return true }
+        pos += 32
+    }
+    data[pos..].any { byte =&gt; byte == b }
+}
+			</code></pre>
+		</figure>
+		<p>
+			The loop condition <code>pos + 32 &lt;= data.len()</code> proves to the compiler that the 32-byte load is in bounds, so the per-load check disappears.
+			That is a SIMD search with <strong>zero <code>unsafe</code></strong>, and it is one of the better arguments the language makes for itself.
+		</p>
+		<p>
+			(The equivalent Rust needs <code>unsafe</code> for the AVX2 load, because <code>_mm256_loadu_si256</code> takes a raw pointer.)
+		</p>
+	</section>
+	<section>
+		<h1><code>totality_violation</code></h1>
+		<p>
+			One error you will meet if you put a <code>requires</code> on something generic:
+		</p>
+		<figure>
+			<pre><code>
+requires a &lt; b     // on a K: Ord
+			</code></pre>
+		</figure>
+		<p>
+			<code>blood check</code> reads the trait’s signature and accepts it.
+			But <code>build</code>, <code>run</code> and <code>test</code> must prove that the <em>concrete</em> comparison method <strong>terminates and has no effects</strong>.
+			If it cannot, you get <code>totality_violation</code>.
+		</p>
+		<p>
+			A contract clause has to be safe to evaluate at every call, which means it cannot loop forever or do I/O.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Write <code>quarter(13)</code>. Confirm it does <em>not</em> compile. This is the headline feature — see it work.</li>
+			<li>Write <code>quarter(n)</code> where <code>n: u8</code> comes from somewhere unconstrained. Read <code>type_mismatch</code> and the two fixes it names.</li>
+			<li>Guard it: <code>if n &gt;= 1 &amp;&amp; n &lt;= 12 { quarter(n) }</code>. Does the compiler now accept it? That is path-sensitive proving.</li>
+			<li>Use <code>Month(n)</code> on an out-of-range value and read the trap. Then use <code>Month.check(n)</code> and handle the <code>.None</code>.</li>
+			<li>Remove the <code>.Q4</code> arm from <code>quarter</code>. Read the exhaustiveness error — then put the refinement back and notice there is no wildcard needed.</li>
+			<li>Call <code>midpoint(10, 0)</code>. Read <code>RequiresViolation</code> and note that it blames the <em>call site</em>.</li>
+			<li>Break the implementation to <code>lo + hi</code> and call it with large numbers. Which fires first — the overflow trap or <code>EnsuresViolation</code>?</li>
+			<li>Make <code>midpoint</code> fail with <code>fail</code> instead of returning. Confirm the <code>ensures</code> is skipped.</li>
+			<li>Write a <code>requires</code> that calls something with a <code>needs</code> row. Read the refusal.</li>
+			<li>Put <code>requires</code> on an <code>impl</code> method. Read the refusal, then move it to a free function.</li>
+			<li>Write the <code>has_byte</code> SIMD loop. Then remove the <code>pos + 32 &lt;= data.len()</code> guard and replace it with something the optimiser cannot prove. Compare the generated code with <code>blood build --emit ir</code>.</li>
+			<li>Build a small pipeline where input is validated once with <code>.check</code> at the boundary, and the refined type flows through four functions with no further checks.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this dependent types?</dt>
+			<dd>
+				<p>
+					No. A refinement here is a predicate over a base integer type, checked where provable and trapped where not.
+					There are no type-level values, no proof terms, no <code>Vec&lt;n&gt;</code>.
+					It is the practical ninety per cent: ranges, non-emptiness, simple invariants.
+				</p>
+			</dd>
+			<dt>How smart is the prover?</dt>
+			<dd>
+				<p>
+					Modest, and honest about it. It handles literals and values guarded on their path.
+					It will not reason about arithmetic chains or loop invariants, and when it cannot prove something it tells you so rather than guessing.
+				</p>
+			</dd>
+			<dt>Can I refine a <code>str</code>?</dt>
+			<dd>
+				<p>
+					The documented form is over an integer base. For structured validation of text, the idiom is a struct with a <code>priv</code> field and a checking constructor —
+					which gets you the same guarantee through visibility rather than through the type system. (<a href="../exercise-04-variables-and-names/">Exercise 4</a>.)
+				</p>
+			</dd>
+			<dt>Do contracts cost anything in release builds?</dt>
+			<dd>
+				<p>
+					They are checked at runtime, so yes — but they also <em>remove</em> checks elsewhere by informing the optimiser.
+					On a hot path, measure with <code>blood bench</code> before assuming either direction.
+				</p>
+			</dd>
+			<dt>So what <em>is</em> proved in Blood?</dt>
+			<dd>
+				<p>
+					Honestly: types, exhaustiveness, effects, failures, and ownership (modulo the checker’s <a href="../../history/first-advisories/">known gaps</a>).
+					Refinements are proved for literals and guarded values.
+					Everything else — contracts, properties, models — is <em>checked</em>, at runtime or over a bounded space.
+				</p>
+				<p>
+					The project does not oversell this, and neither should you.
+				</p>
+			</dd>
+			<dt>Why can’t <code>ensures</code> be empty?</dt>
+			<dd><p>Because an empty contract is almost always a half-written one. The compiler rejects it rather than silently accepting a no-op.</p></dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-23-structured-concurrency/" rel="prev">← Exercise 23: Structured Concurrency</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-25-linear-types/" rel="next">Exercise 25: Linear Types and Resources →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
