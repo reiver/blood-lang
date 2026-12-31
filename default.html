@@ -384,6 +384,38 @@ service Users {
 		</dl>
 	</section>
 	<section>
+		<h1>Topics In Depth</h1>
+		<p>
+			Six pages go deeper than the summaries above:
+		</p>
+		<dl>
+			<dt><a href="ownership/"><strong>Ownership and Memory</strong></a></dt>
+			<dd>
+				Origins instead of lifetimes, the three parameter modes, zero-RC buffer layouts, the clone ladder, and the refusal rules that bite.
+			</dd>
+			<dt><a href="effects/"><strong>Typed Effects</strong></a></dt>
+			<dd>
+				<code>needs</code> and <code>fails</code> rows, services and layers, <code>provide</code>, wrapping layers in place of middleware, and <code>defer</code> / <code>errdefer</code>.
+			</dd>
+			<dt><a href="linear-types/"><strong>Linear Types</strong></a></dt>
+			<dd>
+				Values that must be consumed exactly once — what is linear in the standard library, the <code>Option&lt;linear T&gt;</code> rules, and why linear types are sealed.
+			</dd>
+			<dt><a href="verification/"><strong>Testing and Verification</strong></a></dt>
+			<dd>
+				From <code>assert</code> to <code>linearizable</code>, what each <code>Proof</code> verdict actually claims, and the two tools against fooling yourself.
+			</dd>
+			<dt><a href="derive/"><strong>Compile-Time Code Generation</strong></a></dt>
+			<dd>
+				<code>@derive</code>, the BIR VM it runs on, the catalogue, and the traits you are not permitted to implement by hand.
+			</dd>
+			<dt><a href="packages/"><strong>Packages and Capabilities</strong></a></dt>
+			<dd>
+				<code>package.blood</code>, the capability list, <code>Grant</code> and <code>via</code> for transitive dependencies, and pinning the compiler.
+			</dd>
+		</dl>
+	</section>
+	<section>
 		<h1>Learn It</h1>
 		<p>
 			This site has a full course:
@@ -411,12 +443,18 @@ service Users {
 				<li><a href="learn-the-hard-way/exercise-03-numbers-and-arithmetic/">Arithmetic</a></li>
 			</ul>
 		</section>
-		<!-- section>
+		<section>
 			<h1>B</h1>
-		</section -->
+			<ul>
+				<li><a href="derive/">BIR VM (the compiler’s interpreter)</a></li>
+			</ul>
+		</section>
 		<section>
 			<h1>C</h1>
 			<ul>
+				<li><a href="packages/">Capabilities (<code>caps</code>)</a></li>
+				<li><a href="derive/">Clone (and why you cannot derive it)</a></li>
+				<li><a href="derive/">Code Generation, Compile-Time</a></li>
 				<li><a href="learn-the-hard-way/exercise-19-command-line-programs/">Command-Line Programs</a></li>
 				<li><a href="learn-the-hard-way/exercise-02-comments/">Comments</a></li>
 				<li><a href="learn-the-hard-way/exercise-23-structured-concurrency/">Concurrency</a></li>
@@ -427,13 +465,13 @@ service Users {
 			<h1>D</h1>
 			<ul>
 				<li><a href="learn-the-hard-way/exercise-16-defer-and-errdefer/"><code>defer</code> and <code>errdefer</code></a></li>
-				<li><a href="learn-the-hard-way/exercise-20-derives/">Derives (<code>@derive</code>)</a></li>
+				<li><a href="derive/">Derives (<code>@derive</code>)</a></li>
 			</ul>
 		</section>
 		<section>
 			<h1>E</h1>
 			<ul>
-				<li><a href="learn-the-hard-way/exercise-17-services/">Effects (<code>needs</code>, <code>provide</code>)</a></li>
+				<li><a href="effects/">Effects (<code>needs</code>, <code>provide</code>)</a></li>
 				<li><a href="learn-the-hard-way/exercise-08-enums-and-pattern-matching/">Enums</a></li>
 			</ul>
 		</section>
@@ -444,9 +482,12 @@ service Users {
 				<li><a href="learn-the-hard-way/exercise-18-files/">Files</a></li>
 			</ul>
 		</section>
-		<!-- section>
+		<section>
 			<h1>G</h1>
-		</section -->
+			<ul>
+				<li><a href="packages/">Grants (<code>via</code>)</a></li>
+			</ul>
+		</section>
 		<section>
 			<h1>H</h1>
 			<ul>
@@ -472,14 +513,15 @@ service Users {
 			<h1>L</h1>
 			<ul>
 				<li><a href="learn-the-hard-way/">Learn Blood The Hard Way</a></li>
-				<li><a href="learn-the-hard-way/exercise-25-linear-types/">Linear Types</a></li>
+				<li><a href="ownership/">Lifetimes (why Blood has none)</a></li>
+				<li><a href="linear-types/">Linear Types</a></li>
 				<li><a href="learn-the-hard-way/exercise-09-loops/">Loops</a></li>
 			</ul>
 		</section>
 		<section>
 			<h1>M</h1>
 			<ul>
-				<li><a href="learn-the-hard-way/exercise-22-model-checking/">Model Checking</a></li>
+				<li><a href="verification/">Model Checking</a></li>
 				<li><a href="learn-the-hard-way/exercise-10-mut-and-move/"><code>move</code></a></li>
 				<li><a href="learn-the-hard-way/exercise-10-mut-and-move/"><code>mut</code></a></li>
 			</ul>
@@ -496,15 +538,17 @@ service Users {
 			<h1>O</h1>
 			<ul>
 				<li><a href="learn-the-hard-way/exercise-14-option-and-default/"><code>Option</code></a></li>
-				<li><a href="learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Ownership</a></li>
+				<li><a href="ownership/">Origins (what replaced lifetimes)</a></li>
+				<li><a href="ownership/">Ownership</a></li>
 			</ul>
 		</section>
 		<section>
 			<h1>P</h1>
 			<ul>
-				<li><a href="learn-the-hard-way/exercise-26-next-steps/">Packages</a></li>
+				<li><a href="packages/">Packages</a></li>
 				<li><a href="learn-the-hard-way/exercise-08-enums-and-pattern-matching/">Pattern Matching</a></li>
-				<li><a href="learn-the-hard-way/exercise-21-property-testing/">Property Testing</a></li>
+				<li><a href="verification/"><code>Proof</code> verdicts</a></li>
+				<li><a href="verification/">Property Testing</a></li>
 				<li><a href="learn-the-hard-way/exercise-17-services/"><code>provide</code></a></li>
 			</ul>
 		</section>
@@ -526,12 +570,14 @@ service Users {
 				<li><a href="learn-the-hard-way/exercise-12-views-and-slices/">Slices</a></li>
 				<li><a href="learn-the-hard-way/exercise-05-strings-and-text/">Strings</a></li>
 				<li><a href="learn-the-hard-way/exercise-07-structs/">Structs</a></li>
+				<li><a href="packages/">Supply Chain</a></li>
 			</ul>
 		</section>
 		<section>
 			<h1>T</h1>
 			<ul>
 				<li><a href="learn-the-hard-way/exercise-06-your-first-test/">Tests</a></li>
+				<li><a href="packages/">Toolchain Pinning</a></li>
 				<li><a href="learn-the-hard-way/exercise-15-failures/">Traps (versus failures)</a></li>
 			</ul>
 		</section>
@@ -542,6 +588,7 @@ service Users {
 			<h1>V</h1>
 			<ul>
 				<li><a href="learn-the-hard-way/exercise-13-vec-map-and-set/"><code>Vec</code></a></li>
+				<li><a href="verification/">Verification</a></li>
 				<li><a href="history/the-release-run/">Versions</a></li>
 				<li><a href="learn-the-hard-way/exercise-12-views-and-slices/">Views</a></li>
 			</ul>
@@ -561,13 +608,19 @@ service Users {
 		<section>
 			<h1>Z</h1>
 			<ul>
-				<li><a href="learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Zero-RC buffers</a></li>
+				<li><a href="ownership/">Zero-RC buffers</a></li>
 			</ul>
 		</section>
 	</section>
 	<section>
 		<h1>See Also</h1>
 		<ul>
+			<li><a href="ownership/">Ownership and Memory in Blood</a></li>
+			<li><a href="effects/">Typed Effects in Blood</a></li>
+			<li><a href="linear-types/">Linear Types in Blood</a></li>
+			<li><a href="verification/">Testing and Verification in Blood</a></li>
+			<li><a href="derive/">Compile-Time Code Generation in Blood</a></li>
+			<li><a href="packages/">Packages and Capabilities in Blood</a></li>
 			<li><a href="history/">History of the Blood Programming Language</a></li>
 			<li><a href="history/influences/">Influences on Blood</a></li>
 			<li><a href="learn-the-hard-way/">Learn Blood The Hard Way</a></li>
