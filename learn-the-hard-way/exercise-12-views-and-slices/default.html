@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 12: Views and Slices — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="bytes" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="slices" />
+<meta name="category" content="views" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 12</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 12: Views and Slices</h1>
+			<p>
+				auto-borrowing, open ranges, and the clone ladder
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace slices
+
+pub fn hash_key(d: [u8]) -&gt; u64 { d.len() }
+
+pub fn head(s: str) -&gt; view str {
+    if s.len() &lt;= 5 { s } else { s[..5] }
+}
+
+pub fn sum(xs: [u64]) -&gt; u64 {
+    let total: u64 = 0
+    for x in xs { total += x }
+    total
+}
+
+pub fn zero_first(mut xs: [u64]) {
+    if xs.len() &gt; 0 { xs[0] = 0 }
+}
+
+const KEY: [u8; 3] = b":id"
+
+test "auto-borrowing" {
+    assert hash_key(b":id") == 3
+    assert hash_key(KEY) == 3
+
+    let v: Vec&lt;u8&gt; = b":id"
+    assert hash_key(v) == 3
+    assert hash_key(v.view_of()[1..3]) == 2
+
+    let b: std.bytes.Bytes = std.bytes.Bytes.from_vec(move v)
+    assert hash_key(b) == 3
+    assert b.to_str()? == ":id"
+}
+
+test "slicing" {
+    let s = "hello, world"
+    assert head(s) == "hello"
+    assert s[7..] == "world"
+    assert s[..5] == "hello"
+
+    let xs: Vec&lt;u64&gt; = [1, 2, 3, 4]
+    assert sum(xs) == 10
+    assert sum(xs.view_of()[1..3]) == 5
+}
+
+test "writing through a slice" {
+    let xs: Vec&lt;u64&gt; = [9, 9]
+    zero_first(mut xs.view_of_mut())
+    assert xs[0] == 0
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Four Borrowed Shapes</h1>
+		<dl>
+			<dt><code>view T</code></dt>
+			<dd><p>A read-only borrow of one value.</p></dd>
+			<dt><code>[T]</code></dt>
+			<dd><p>A read-only slice — a run of <code>T</code>. Not a <code>Vec</code>; a borrow of one.</p></dd>
+			<dt><code>mut [T]</code></dt>
+			<dd><p>A writable slice.</p></dd>
+			<dt><code>[T; N]</code></dt>
+			<dd><p>A fixed array. This one is a <em>value</em>, not a borrow — but it auto-borrows to <code>[T]</code>.</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Auto-Borrowing</h1>
+		<p>
+			This is the quality-of-life feature that makes slices pleasant.
+			A parameter of type <code>[T]</code> or <code>[u8]</code> accepts, with <strong>no conversion call at the call site</strong>:
+		</p>
+		<ul>
+			<li><code>[T; N]</code> literals, <code>const</code>s and locals</li>
+			<li><code>str</code> (for <code>[u8]</code>)</li>
+			<li><code>Vec&lt;T&gt;</code></li>
+			<li><code>std.bytes.Bytes</code> (for <code>[u8]</code>)</li>
+		</ul>
+		<p>
+			No <code>.view_of()</code>, no <code>provide { std.mem.Arena }</code>.
+			And <code>mut [T; N]</code> coerces to <code>mut [T]</code>.
+		</p>
+		<p>
+			<code>b"AB\x00"</code> is a fixed <code>[u8; 3]</code> array literal. It fills a <code>[u8; N]</code> or a <code>Vec&lt;u8&gt;</code> directly.
+		</p>
+	</section>
+	<section>
+		<h1>Slicing</h1>
+		<p>
+			Slicing takes either bound or neither:
+		</p>
+		<figure>
+			<pre><code>
+a[0..2]    a[..2]    a[1..]    a[..]
+			</code></pre>
+		</figure>
+		<p>
+			An open end means the base’s length.
+			The base expression runs <strong>once</strong>, so <code>expensive()[1..]</code> does not call <code>expensive</code> twice.
+			Works on <code>str</code>, <code>[T]</code>, <code>[T; N]</code> and <code>Vec&lt;T&gt;</code>.
+		</p>
+		<p>
+			On a <code>str</code>, slicing keeps the <a href="../exercise-05-strings-and-text/">UTF-8 boundary check</a> and traps <code>utf8_boundary</code> if you cut a character in half.
+		</p>
+		<p>
+			Two shapes that do <em>not</em> have a <code>.slice()</code> method, which catches everyone:
+		</p>
+		<ul>
+			<li><code>[u8]</code> has <strong>no <code>.slice(i, j)</code></strong>. Range-index it: <code>d[i..j]</code>.</li>
+			<li><code>Bytes</code> has <strong>no <code>Bytes.slice</code></strong>. Use <code>Bytes.view_range(b, from, to)</code> for offsets, or <code>Bytes.view_span(b, span)</code> for a <code>std.bytes.Span</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>Dot Calls On Primitives</h1>
+		<p>
+			Dot calls work on <code>str</code>, <code>[T]</code>, <code>[u8]</code>, <code>buf&lt;T&gt;</code>, scalars and <code>simd</code> values — not only on your own types:
+		</p>
+		<figure>
+			<pre><code>
+s.trim()                        // not std.text.trim(s)
+a.eq(b)                         // not std.slice.eq(a, b)
+d.is_valid_utf8()               // not std.bytes.is_valid_utf8(d)
+d.find_byte(0, d.len(), '\n')
+x.to_u64()  x.rotate_left(3)  x.reverse_bits()
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>The Clone Ladder, Again</h1>
+		<p>
+			Exercise 10 introduced it. Here it is in slice terms, because this is where it costs real money:
+		</p>
+		<ol>
+			<li>
+				<strong>Borrow.</strong>
+				<code>view</code>, <code>v.get_view(i)</code>, <code>m.get_view(k)</code>, <code>m.get_view_str(k)</code>, <code>v.view_of()</code>, <code>v.view_of_mut()</code>, <code>d[a..b]</code>.
+			</li>
+			<li>
+				<strong><code>move</code></strong> into a single-caller sink.
+			</li>
+			<li>
+				<strong><code>.to_owned()</code></strong> (for a <code>view str</code> or <code>view T</code>) and <strong><code>.to_vec()</code></strong> (for a slice) — own what a view shows.
+			</li>
+			<li>
+				<strong><code>.clone()</code></strong> — duplicate an owner. Last resort.
+			</li>
+		</ol>
+		<p>
+			And the prefix convention, which tells you the cost from the name:
+			<code>as_*</code> borrows, <code>to_*</code> copies, <code>into_*</code> consumes, <code>from_*</code> constructs.
+		</p>
+	</section>
+	<section>
+		<h1>Things That Clone When You Did Not Mean Them To</h1>
+		<p>
+			This table is lifted from Blood’s own traps guide, and it is the most immediately useful page in the documentation:
+		</p>
+		<dl>
+			<dt><code>Vec.append_cloned(mut v, more)</code></dt>
+			<dd><p>→ <code>append_move(mut v, move more)</code> or <code>append_copy</code></p></dd>
+			<dt><code>Vec.slice(v, a, b)</code></dt>
+			<dd><p>→ <code>v.view_of()[a..b]</code> or <code>v.slice_mut(a, b)</code></p></dd>
+			<dt><code>v.get(i)</code>, <code>find(p)</code>, <code>filter(k)</code></dt>
+			<dd><p>→ <code>v.get_view(i)</code> or <code>v[i]</code>; <code>find_index(p)</code>; <code>retain(k)</code></p></dd>
+			<dt><code>Map.get</code>, <code>get_str</code>, <code>lookup*</code></dt>
+			<dd><p>→ <code>get_view(k)</code>, <code>get_view_str(k)</code></p></dd>
+			<dt><code>Map.keys()</code>, <code>values()</code>, <code>entries()</code></dt>
+			<dd><p>→ <code>keys_view()</code>, <code>values_view()</code>, <code>for_each</code>, <code>into_entries()</code></p></dd>
+			<dt><code>std.json.Value.get</code> / <code>at</code></dt>
+			<dd><p>→ <code>get_view</code> / <code>at_view</code></p></dd>
+			<dt><code>b.to_str()</code> then <code>.clone()</code></dt>
+			<dd><p><code>to_str()</code> is <em>already</em> owned. Drop the <code>.clone()</code>.</p></dd>
+		</dl>
+		<p>
+			Also: reuse buffers rather than reallocating them. <code>v.clear()</code> and <code>bytes.clear()</code> keep the capacity.
+		</p>
+	</section>
+	<section>
+		<h1>Arenas</h1>
+		<p>
+			For bulk short-lived allocation:
+		</p>
+		<figure>
+			<pre><code>
+provide { std.mem.Arena } {
+    let xs = std.slice.new&lt;u64&gt;(n, 2)
+    let t: u64 = 0
+    for x in xs { t += x }
+    t
+}
+			</code></pre>
+		</figure>
+		<p>
+			Slices allocated inside the block live <strong>only inside it</strong>.
+			Return one and you get <code>region_escape_return</code>.
+		</p>
+		<p>
+			Note: <code>region { … }</code> was the old syntax and is refused. Write <code>provide { std.mem.Arena } { … }</code>.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Call <code>hash_key</code> with a <code>str</code>, a <code>Vec&lt;u8&gt;</code>, a <code>[u8; N]</code> literal, a <code>const</code> and a <code>Bytes</code>. All five should work without a conversion.</li>
+			<li>Try <code>d.slice(1, 3)</code> on a <code>[u8]</code> parameter. Read the error. Fix it with range indexing.</li>
+			<li>Try <code>b.slice(1, 3)</code> on a <code>Bytes</code>. Read the error. Fix it with <code>Bytes.view_range</code>.</li>
+			<li>Slice a <code>str</code> through the middle of a multi-byte character and read <code>utf8_boundary</code>.</li>
+			<li>Write <code>sum(xs.view_of()[1..3])</code> and then try to keep that slice past <code>xs</code>’s last use.</li>
+			<li>Return <code>s[a..b]</code> from a function and store it in a struct field typed <code>str</code>. Read what happens, then fix it with <code>.clone()</code>.</li>
+			<li>Compare <code>v.get(0)</code>, <code>v.get_view(0)</code>, <code>v.get_cloned(0)</code> and <code>v[0]</code> on a <code>Vec&lt;str&gt;</code>. Which allocate? Which can fail? Which can trap?</li>
+			<li>Write a loop that builds a <code>Vec</code>, then rewrite it to <code>clear()</code> and reuse one. Compare with <code>blood profile --alloc</code>.</li>
+			<li>Use <code>provide { std.mem.Arena }</code> and try to return the slice. Read <code>region_escape_return</code>.</li>
+			<li>Use <code>std.bytes.Reader.new(src)</code> to walk a byte buffer with <code>u32_le()</code> and <code>take(n)</code>. Note that <code>Reader</code> is <code>Copy</code> and allocates nothing, so you can bookmark a position by copying it.</li>
+			<li>Build a length-prefixed frame: <code>let at = out.len()</code>, <code>out.push_u32_be(0)</code>, write the payload, then <code>out.put_u32_be(at, length)</code>.</li>
+			<li>Read <code>blood guide bytes</code> end to end. It is one screen and it will save you an afternoon.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>When do I use <code>Vec&lt;u8&gt;</code> and when <code>std.bytes.Bytes</code>?</dt>
+			<dd>
+				<p>
+					The guide’s rule: <strong>take <code>[u8]</code>, build in <code>Bytes</code>, return <code>Vec&lt;u8&gt;</code></strong>.
+					<code>Bytes.from_vec(move v)</code> and <code>b.into_vec()</code> transfer with <em>no copy</em>, so moving between them is free.
+				</p>
+			</dd>
+			<dt>Why is there no <code>.iter()</code> on a slice?</dt>
+			<dd>
+				<p>
+					<code>for x in xs</code> is the iteration. For transformation, <code>map</code>, <code>filter</code>, <code>fold</code>, <code>retain</code>, <code>find_index</code>, and comprehensions.
+				</p>
+			</dd>
+			<dt>Can I have a <code>Vec</code> of views?</dt>
+			<dd>
+				<p>
+					Yes — <code>Vec&lt;view str&gt;</code> is explicitly supported, and <code>std.text.split_views</code> returns one.
+					<code>Vec&lt;str&gt;</code>, by contrast, always owns.
+				</p>
+			</dd>
+			<dt>What is <code>buf&lt;T&gt;</code>?</dt>
+			<dd>
+				<p>
+					The 24-byte <code>{ ptr, len, cap }</code> primitive that <code>Vec</code> wraps. You will mostly meet it in error messages and in <code>std.buf.*</code> functions.
+					<code>std.buf.get&lt;T&gt;</code> borrows and traps; <code>Vec.get</code> clones and fails.
+				</p>
+			</dd>
+			<dt>How do I decode bytes that might not be UTF-8?</dt>
+			<dd>
+				<p>
+					<code>std.text.from_utf8_lossy(d)</code> for a best-effort owned <code>str</code> with <code>U+FFFD</code> replacements,
+					or <code>std.bytes.validate_utf8(d)</code> — which is SIMD, allocation-free, and <em>fails</em> with <code>std.Malformed</code> rather than trapping.
+				</p>
+			</dd>
+			<dt>Does <code>.clone()</code> on a view copy the data?</dt>
+			<dd>
+				<p>
+					No. <code>.clone()</code> on a view duplicates the <em>view</em>. <code>.to_owned()</code> and <code>.to_vec()</code> copy the data.
+					This is the single most common confusion in Blood, and it is worth saying twice.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-11-ownership-without-lifetimes/" rel="prev">← Exercise 11: Ownership Without Lifetimes</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-13-vec-map-and-set/" rel="next">Exercise 13: <code>Vec</code>, <code>Map</code> and <code>Set</code> →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
