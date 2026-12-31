@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Typed Effects in the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="dependency-injection" />
+<meta name="category" content="effects" />
+<meta name="category" content="error-handling" />
+<meta name="category" content="programming-language" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Effects</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Typed Effects in Blood</h1>
+			<p>
+				what a function touches and how it fails, in the signature — resolved at compile time
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		A <a href="../">Blood</a> function signature carries two rows beyond its arguments and return type:
+	</p>
+	<figure>
+		<pre><code>fn f(x: T) -&gt; U needs { S } fails { E }</code></pre>
+	</figure>
+	<p>
+		<code>needs</code> lists the <em>services</em> the function reaches for — anything outside the program.
+		<code>fails</code> lists the error types it can raise.
+		Return type comes first; tests infer their own <code>fails</code> row.
+	</p>
+	<p>
+		If you have met <strong>Koka</strong> or <strong>Unison</strong>’s abilities, or <strong>ZIO</strong> in Scala, the shape will be familiar.
+		What is unusual is where the wiring happens: <strong>there is no runtime effect handler</strong>.
+		<code>service</code>, <code>layer</code> and <code>provide</code> are resolved by the compiler, and the generated code calls through directly.
+	</p>
+	<section>
+		<h1>Services</h1>
+		<p>
+			A <code>service</code> is an interface. Anything outside the program is one — the clock, the filesystem, standard I/O, your own <code>Greeter</code>.
+		</p>
+		<figure>
+			<pre><code>pub service Greeter default Greeter.Plain {
+	fn greet(name: str) -&gt; str;
+}
+
+pub layer Greeter.Plain: Greeter {
+	fn greet(name: str) -&gt; str { "hi $name" }
+}</code></pre>
+		</figure>
+		<p>
+			A service may name a <strong>default layer</strong>.
+			When it does, a <code>main</code> that writes <code>needs { Greeter }</code> gets <code>Greeter.Plain</code> with no <code>provide</code> at all — the same way <code>needs { std.sys.Stdio }</code> gets the system layer.
+		</p>
+		<p>
+			There is a restriction on defaults worth knowing before you design around them: <code>main</code> cannot build a default layer that can fail, that takes parameters, or that binds <code>let</code> state or registers <code>defer</code> / <code>errdefer</code>.
+			Those layers must be wired explicitly.
+		</p>
+		<p>
+			Services are <em>open</em> interfaces, and this is the real payoff.
+			A library asks for <code>needs { S }</code>; any package at all can write a <code>layer</code> satisfying it.
+			The library never depends on the implementation.
+		</p>
+	</section>
+	<section>
+		<h1>Layers and <code>provide</code></h1>
+		<p>
+			Roots — <code>main</code> and tests — do the wiring:
+		</p>
+		<figure>
+			<pre><code>test "clock" {
+	provide { std.sys.Clock.Fixed } {
+		assert std.sys.Clock.now() == 0
+	}
+}</code></pre>
+		</figure>
+		<p>
+			That is the whole of dependency injection in Blood, and it is why the testing story is good: swapping a real clock for a fixed one is a one-line change with no indirection left at runtime.
+		</p>
+		<p>
+			Inside a single <code>provide { ... }</code>, the compiler topologically sorts dependencies between distinct services, so you can list them in any order, and it drops stateful layers in reverse construction order.
+		</p>
+		<p>
+			Naming convention: write single-service layers bare (<code>provide { std.sys.Clock.Fixed }</code>), and reserve the <code>Service = Layer</code> form for disambiguating when several services are in play.
+			<code>layer B = { A, C }</code> groups layers under one name.
+		</p>
+		<p>
+			<code>provide { std.sys.Host }</code> is the everything layer — roots only, and charged lazily, per member actually demanded in the body.
+			It covers <code>Fs</code>, <code>Clock</code>, <code>Process</code>, <code>Net</code>, <code>Unix</code>, <code>Dns</code>, <code>Poll</code>, <code>Signals</code>, <code>Env</code>, <code>Stdio</code>, <code>Tty</code>, <code>Random</code> and <code>TlsRoots</code> — but not <code>std.os.Libc</code> or <code>std.tasks.*</code>.
+			Prefer the narrowest <code>std.sys.*</code> service the function actually uses.
+		</p>
+	</section>
+	<section>
+		<h1>Wrapping Layers Replace Middleware</h1>
+		<p>
+			A layer can target the same service it needs:
+		</p>
+		<figure>
+			<pre><code>layer S.Wrap: S needs { S } { /* ... */ }</code></pre>
+		</figure>
+		<p>
+			Same-service wrapping layers chain left-to-right above the non-wrapping base, regardless of where the base sits in the list.
+			So this —
+		</p>
+		<figure>
+			<pre><code>provide { S.Live, S.Auth, S.Log }</code></pre>
+		</figure>
+		<p>
+			— stacks <code>S.Log</code> closest to the body, then <code>S.Auth</code>, over the <code>S.Live</code> base, with no nested <code>provide</code> blocks.
+			A trailing <code>..</code> in a forwarding layer delegates every omitted non-<code>priv</code> operation to the outer <code>S</code>, so overriding one operation out of thirty is three lines.
+		</p>
+		<p>
+			This is the middleware pattern — logging, auth, retries, metrics — expressed as types and flattened at compile time.
+		</p>
+	</section>
+	<section>
+		<h1>Failures</h1>
+		<p>
+			Errors are the other row. They are values, not exceptions, and the signature names them.
+		</p>
+		<figure>
+			<pre><code>@derive(Copy, Show) struct TooBig { n: u64 }
+
+fn checked(n: u64) -&gt; u64 fails { TooBig } {
+	if n &gt; 100 { fail TooBig { n } } else { n }
+}
+
+fn use(x: u64) -&gt; u64 {
+	let a = try { checked(x)? } catch { TooBig { .. } =&gt; 100 }
+	a + (checked(x) ?? 100)
+}</code></pre>
+		</figure>
+		<p>
+			An error type must be a struct or enum satisfying <code>Discard</code> — a <code>str</code> is not an error type (<code>invalid_error_type</code>).
+			Raise a failure the row does not name and you get <code>unhandled_failure</code>.
+		</p>
+		<dl>
+			<dt><code>?</code></dt>
+			<dd>
+				Propagates.
+				On a <code>Result&lt;T, E&gt;</code> inside a <code>Result</code>-returning function it returns <code>.Err(e)</code>; otherwise it raises <code>e</code>, which needs a <code>fails { E }</code> row, a <code>try</code>, or a test.
+				On an <code>Option</code> it returns <code>.None</code>, and only inside an <code>Option</code>-returning function.
+			</dd>
+			<dt><code>??</code></dt>
+			<dd>
+				Defaults a failure or a <code>.None</code>. Right-associative.
+			</dd>
+			<dt><code>try</code> / <code>catch</code></dt>
+			<dd>
+				<code>try f()</code> or <code>try { .. }</code> without a <code>catch</code> turns one error type into a <code>Result&lt;T, E&gt;</code>.
+				With a <code>catch</code>, you match on the error — <code>|</code> joins patterns across error types, and you must cover everything or end with <code>_ =&gt; ?</code> or <code>_ =&gt; v</code>.
+			</dd>
+		</dl>
+		<p>
+			Shorthands: <code>fail .NotFound</code>, <code>fail .Bad { code: 42 }</code> and <code>fail .Bad(42)</code> infer the type from the unique variant in the <code>fails</code> row.
+		</p>
+		<p>
+			Two sharp edges.
+			Postfix <code>expr catch { .. }</code> wraps the <em>whole</em> operand, so <code>f(g()?) catch { .. }</code> also catches <code>g()?</code> — bind the arguments first if you meant to catch only <code>f</code>.
+			And a trailing <code>e =&gt; ..</code> arm can print with <code>"$e"</code> when exactly one error type reaches it; with several, <code>e</code> can only be re-raised, so match each type out by name.
+		</p>
+		<p>
+			<code>catch</code> guards must be pure and read-only — no assignment, mutation, move, <code>defer</code>, <code>fail</code>, or calls with <code>needs</code> (<code>invalid_pattern_guard</code>).
+			The linter also warns on catch-alls that drop errors silently (<code>SilentCatch</code>, <code>EmptyCatchSwallow</code>).
+		</p>
+	</section>
+	<section>
+		<h1><code>defer</code> and <code>errdefer</code></h1>
+		<figure>
+			<pre><code>fn write_line(path: str, line: str) -&gt; () needs { std.sys.Fs } fails { std.sys.IoError } {
+	let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+	defer std.sys.Fs.close_quiet(move fd)
+	std.sys.Fs.write_all(fd, line)?
+}</code></pre>
+		</figure>
+		<p>
+			<code>defer</code> runs in reverse on fallthrough, <code>return</code>, <code>?</code>, <code>fail</code>, <code>break</code> and <code>continue</code>.
+			<strong>Traps skip defers.</strong>
+			<code>errdefer</code> runs only on failure and cannot itself fail.
+		</p>
+		<p>
+			The interaction with <a href="../linear-types/">linear types</a> is where the care is needed: handle cleanup errors locally before returning a linear value, or the transfer is cancelled and you get <code>linear_not_consumed</code>.
+			Jumping out of a deferred action — including an early return via <code>?</code> — is <code>jump_out_of_defer</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Diagnostics You Will Meet</h1>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Code</th><th>Raised when / fix</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>unhandled_failure</code></td><td>a <code>try</code> or function misses a failure — catch it, or add it to <code>fails</code></td></tr>
+					<tr><td><code>unreachable_catch_arm</code></td><td>an arm that cannot match — delete it, or check the error’s type</td></tr>
+					<tr><td><code>service_wiring</code></td><td><code>provide</code> of a capability the function cannot hold, or no provider — add <code>needs</code>, or provide at a root</td></tr>
+					<tr><td><code>missing_provider</code></td><td>a layer needs an unprovided service — add it to the same <code>provide</code>, or <code>needs</code> it one level up</td></tr>
+					<tr><td><code>effect_kind_mismatch</code></td><td><code>needs</code> naming a concrete layer, value or function instead of a service</td></tr>
+				</tbody>
+			</table>
+		</figure>
+	</section>
+	<section>
+		<h1>The Honest Assessment</h1>
+		<p>
+			What is genuinely good here is the <em>compile-time</em> part.
+			Effect systems usually cost you either runtime indirection or a monad transformer stack; Blood’s costs neither, because the wiring is erased before code generation.
+			And making the filesystem a named service rather than an ambient capability means a function’s signature tells you whether it can touch your disk.
+		</p>
+		<p>
+			The costs: <code>needs</code> rows propagate up call chains the way checked exceptions do, and a deep refactor can mean touching many signatures.
+			The service and layer rules have a lot of corners — forwarding targets, trusted realms, stateful layer cleanup — and the reference documentation for them is dense even by compiler-documentation standards.
+			Expect to read <code>blood guide effects</code> more than once.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/effects.md</code>.</li>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/references/language.md</code>, §“Services” and §“Failures”.</li>
+			<li>In the compiler itself: <code>blood guide effects</code>, <code>blood guide language</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood</a> (the guide)</li>
+			<li><a href="../ownership/">Ownership and Memory in Blood</a></li>
+			<li><a href="../linear-types/">Linear Types in Blood</a></li>
+			<li><a href="../learn-the-hard-way/exercise-15-failures/">Exercise 15: Failures</a></li>
+			<li><a href="../learn-the-hard-way/exercise-16-defer-and-errdefer/">Exercise 16: <code>defer</code> and <code>errdefer</code></a></li>
+			<li><a href="../learn-the-hard-way/exercise-17-services/">Exercise 17: Services</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../author.html"></include>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
