@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Packages and Capabilities in the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="capabilities" />
+<meta name="category" content="packages" />
+<meta name="category" content="programming-language" />
+<meta name="category" content="supply-chain" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Packages</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Packages and Capabilities in Blood</h1>
+			<p>
+				a manifest that says what each dependency is allowed to touch
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<a href="../">Blood</a>’s package system has one idea that distinguishes it from <code>npm</code>, <code>cargo</code> or Go modules: <strong>a dependency’s access to the outside world is declared in your manifest, and the compiler enforces it</strong>.
+	</p>
+	<p>
+		A package you fetch does not get the filesystem because it wants it.
+		It gets the filesystem because you wrote <code>.Fs</code> next to its name.
+	</p>
+	<section>
+		<h1><code>package.blood</code></h1>
+		<p>
+			One manifest per package, written in Blood itself rather than TOML or JSON:
+		</p>
+		<figure>
+			<pre><code>Package {
+	name: "app"
+	entry: "app.main"
+	deps: [
+		Dep { name: "regex", source: .Blood }
+		Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+	]
+	test_deps: [Dep { name: "verify", source: .Blood }]
+	grants: [
+		Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+		Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+	]
+}</code></pre>
+		</figure>
+		<p>
+			Only <code>name</code> is required.
+			<code>workspace.blood</code> groups members (<code>Workspace { members: ["app", "pkg/*"] }</code>), and <code>blood new</code> sets either up.
+		</p>
+	</section>
+	<section>
+		<h1>Capabilities</h1>
+		<p>
+			<code>caps</code> limits host access to a list drawn from:
+		</p>
+		<p>
+			<code>.Fs</code>, <code>.Net</code>, <code>.Process</code>, <code>.Env</code>, <code>.Stdio</code>, <code>.Tty</code>, <code>.Clock</code>, <code>.Random</code>, <code>.Db</code>, <code>.Scheduler</code> — or <code>[]</code> for none.
+		</p>
+		<p>
+			It bounds three things at once: what the package may <code>provide</code>, what its <code>main</code> functions may need, and what you are able to grant onward to <em>its</em> dependencies.
+			Tests get a separate <code>test_caps</code>.
+		</p>
+		<p>
+			Two defaults worth committing to memory, because they point in opposite directions:
+		</p>
+		<ul>
+			<li>Omitting <code>caps</code> on a <strong>local</strong> package allows <em>everything</em>.</li>
+			<li>Omitting it on a <strong>fetched</strong> package allows <em>nothing</em>.</li>
+		</ul>
+		<p>
+			So the guidance in the official guide is blunt: <strong>set <code>caps</code> on every workspace member</strong>.
+			An omitted <code>caps</code> allows all, even when the <code>Dep.caps</code> that references it is <code>[]</code>.
+		</p>
+		<p>
+			Two exemptions: <code>std.perf.now_ns()</code> needs no <code>.Clock</code>, and <code>dbg</code> needs no <code>.Stdio</code>.
+			And <code>caps</code> does not block a <code>needs { std.sys.Env }</code> that the <em>caller</em> passes in — capabilities bound what a package reaches for itself, not what it is handed.
+		</p>
+	</section>
+	<section>
+		<h1>Grants, For Dependencies Of Dependencies</h1>
+		<p>
+			A direct dependency gets at most its <code>Dep { caps }</code>, narrowed by its own <code>caps</code>.
+			A <em>transitive</em> dependency needs an explicit <code>Grant</code> naming the path to it:
+		</p>
+		<figure>
+			<pre><code>Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }</code></pre>
+		</figure>
+		<p>
+			<code>via</code> starts at a direct dependency and walks down.
+			<code>blood check</code> refuses ungranted access outright.
+		</p>
+		<p>
+			The workflow is designed around that refusal: <code>blood pkg add</code> prints the missing flags and <code>Grant</code>s <em>without editing your manifest</em>, you read them, you add them, you re-run.
+			Direct dependencies cannot have a <code>Grant</code>; keep one <code>Grant</code> per target and merge its <code>caps</code>.
+			Fetched packages’ own <code>grants</code> are ignored, and their <code>test_deps</code> are not fetched.
+		</p>
+		<p>
+			This is the part of Blood most directly aimed at supply-chain attacks.
+			A compromised transitive dependency that suddenly wants the network has to get past a line in <em>your</em> manifest that you wrote by hand.
+		</p>
+	</section>
+	<section>
+		<h1>Where Dependencies Come From</h1>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Source</th><th>Meaning</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>.Blood</code></td><td>first-party; fetched at your compiler’s <code>vX.Y.Z</code> tag</td></tr>
+					<tr><td><code>.Path { path: "../shared" }</code></td><td>a workspace folder, relative to this package</td></tr>
+					<tr><td><code>.Git { url, tag | branch | rev, path? }</code></td><td>any repository; <code>path</code> picks a subfolder</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			<code>package.lock</code> pins contents.
+			Note what <code>.Blood</code> means: first-party packages are versioned <em>with the compiler</em>, not independently.
+			Change your toolchain version and you run <code>blood pkg update</code>.
+		</p>
+		<p>
+			<strong>There is no central registry.</strong>
+			You publish by pushing to Git and tagging; others add <code>github:owner/mylib@v0.1.0</code>.
+			That sidesteps a whole category of registry attack, and it also means there is no central place to search, no download counts, and no coordinated deprecation.
+		</p>
+	</section>
+	<section>
+		<h1>The <code>blood pkg</code> Commands</h1>
+		<figure>
+			<pre><code>blood pkg search [QUERY...]        # offline catalog
+blood pkg add csv                  # first-party (--dry-run previews)
+blood pkg add github:owner/repo@v1.0.0
+blood pkg add ../local-lib         # workspace member
+blood pkg remove NAME [--test]     # prunes grants
+blood pkg update [NAME]
+blood pkg lock
+blood pkg why NAME
+blood pkg info NAME</code></pre>
+		</figure>
+		<p>
+			<code>blood pkg search</code> is <em>offline</em> — the catalogue ships with the toolchain.
+			The guide asks you to run it before writing any reusable helper, which is a reasonable habit given how much is already in <code>pkg/</code>: HTTP, TLS, QUIC, gRPC, SQL and SQLite, Postgres, Redis, Arrow and Parquet, regex, JSON, CBOR, MsgPack, TOML, YAML, XML, HTML, Markdown, PDF, EPUB, image and audio codecs, crypto, a terminal UI toolkit, a native UI toolkit, and <a href="../verification/"><code>verify</code></a>.
+		</p>
+	</section>
+	<section>
+		<h1>Pinning The Compiler</h1>
+		<p>
+			<code>toolchain: "X.Y.Z"</code> in <code>workspace.blood</code> pins the compiler version.
+			<code>blood</code> searches upward for it, switches before loading, and prompts before downloading.
+		</p>
+		<figure>
+			<pre><code>blood toolchain use X.Y.Z      # write the pin
+blood toolchain install X.Y.Z  # download a version
+blood toolchain default X.Y.Z  # point ~/.blood/bin/blood at one
+blood toolchain list           # * marks the running version</code></pre>
+		</figure>
+		<p>
+			<code>BLOOD_TOOLCHAIN=X.Y.Z</code> overrides the pin and <code>BLOOD_TOOLCHAIN=local</code> ignores it.
+			Automatic downloads refuse to happen without a terminal, in CI, or under agents unless <code>BLOOD_TOOLCHAIN_AUTO=1</code>; <code>BLOOD_OFFLINE=1</code>, <code>--offline</code> and <code>--frozen</code> always refuse.
+		</p>
+		<p>
+			Downloads and <code>toolchain default</code> do not work on Windows yet — you install each version yourself.
+		</p>
+		<p>
+			Given Blood’s release cadence — ten releases in the nine days to <time datetime="2026-12-30">December 30, 2026</time> — pinning is not optional advice.
+		</p>
+	</section>
+	<section>
+		<h1>Assessment</h1>
+		<p>
+			The capability model is the most straightforwardly good idea in this part of the language, and it is the kind of thing that is very hard to retrofit — which is a decent argument for a new language making it a day-one decision.
+			Declaring that your Markdown renderer gets no network is a sentence in a manifest, and the compiler keeps it true.
+		</p>
+		<p>
+			The costs are real too.
+			The <code>Grant</code> / <code>via</code> mechanism means a deep dependency tree produces manifest entries proportional to its depth, and the local-allows-all versus fetched-allows-nothing split is a footgun waiting for someone who tests locally and deploys fetched.
+			No central registry means no discovery and no revocation story.
+			And capabilities constrain what a package <em>asks for</em>, not what it does with what you hand it — a package granted <code>.Fs</code> for one good reason has <code>.Fs</code> for every reason.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/packages.md</code>.</li>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/references/packages.md</code>.</li>
+			<li><code>anomalyco/blood</code>: <code>pkg/README.md</code> (the first-party catalogue), root <code>package.blood</code>.</li>
+			<li>In the compiler itself: <code>blood guide packages</code>, <code>blood pkg search</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood</a> (the guide)</li>
+			<li><a href="../derive/">Compile-Time Code Generation in Blood</a></li>
+			<li><a href="../verification/">Testing and Verification in Blood</a></li>
+			<li><a href="../history/first-advisories/">The First Security Advisories</a></li>
+			<li><a href="../learn-the-hard-way/exercise-00-the-setup/">Exercise 0: The Setup</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../author.html"></include>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
