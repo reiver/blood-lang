@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 25: Linear Types and Resources — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="linear types" />
+<meta name="category" content="resources" />
+<meta name="category" content="shared" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 25</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 25: Linear Types and Resources</h1>
+			<p>
+				values the compiler will not let you drop
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Most values in Blood are <strong>affine</strong>: you may move them or clone them, and if you do neither they are freed at their last use.
+	</p>
+	<p>
+		A <strong>linear</strong> value is different. It must be <strong>consumed exactly once</strong>.
+		Not zero times — the compiler refuses that with <code>linear_not_consumed</code>.
+		Not twice — that is <code>use_after_move</code>.
+	</p>
+	<p>
+		This is how Blood makes resource leaks a compile error.
+	</p>
+	<figure>
+		<pre><code>
+namespace linear
+
+pub fn write_line(path: str, line: str) -&gt; ()
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line)?
+}
+
+test "writing" {
+    provide { std.sys.MemFs } {
+        write_line("/a.txt", "hi\n")?
+        assert std.sys.Fs.read_text("/a.txt")? == "hi\n"
+    }
+}
+		</code></pre>
+	</figure>
+	<p>
+		Delete the <code>defer</code> line and run <code>blood check</code>.
+		You get <code>linear_not_consumed</code> — not a warning, not a lint, a <em>refusal</em>.
+		You cannot write a program in Blood that leaks that descriptor.
+	</p>
+	<section>
+		<h1>What Is Linear</h1>
+		<dl>
+			<dt><code>std.os.Fd</code>, <code>std.os.DirFd</code></dt>
+			<dd><p>File and directory descriptors.</p></dd>
+			<dt><code>std.ReadMap</code></dt>
+			<dd><p>A memory-mapped file.</p></dd>
+			<dt><code>std.sync.Shared&lt;T&gt;</code></dt>
+			<dd><p>An atomically reference-counted handle. Must be released.</p></dd>
+			<dt><code>std.sync.Mutex&lt;T&gt;</code></dt>
+			<dd><p>Inline, zero-heap.</p></dd>
+			<dt><code>std.sync.Channel&lt;T&gt;</code>, <code>Sink&lt;T&gt;</code></dt>
+			<dd><p>MPMC channels and their producer handles.</p></dd>
+			<dt><code>std.tasks.Task&lt;T, E&gt;</code></dt>
+			<dd><p>A forked task. You must join it or cancel it.</p></dd>
+			<dt><code>std.r#test.TempDir</code></dt>
+			<dd><p>A temporary directory.</p></dd>
+			<dt><code>kv.KvDb</code></dt>
+			<dd><p>And various other resource handles in packages.</p></dd>
+		</dl>
+		<p>
+			You declare your own with <code>linear struct</code> or <code>linear enum</code>.
+		</p>
+		<p>
+			Note how much of <a href="../exercise-23-structured-concurrency/">Exercise 23</a> is on this list.
+			“I forked a task and never looked at the result” and “I made a channel and never closed it” are bugs, and the type system says so.
+		</p>
+	</section>
+	<section>
+		<h1>Linear Types Are Sealed</h1>
+		<p>
+			Constructing or destructuring a <code>linear struct</code> or <code>linear enum</code> is restricted to its home — <strong>even when every field is public</strong>.
+		</p>
+		<p>
+			“Home” means the same package <em>and</em> the exact same stored namespace, on the same trusted realm side (<code>std</code>/compiler versus user packages).
+			Outside that, you get <code>privacy_violation</code>.
+		</p>
+		<p>
+			So when you define a linear type, you must also export:
+		</p>
+		<ul>
+			<li>a <strong>constructor</strong> (<code>T.open</code>, <code>T.new</code>), and</li>
+			<li>a <strong>consuming function</strong> (<code>T.close(move t)</code>, and usually <code>T.close_quiet(move t)</code> that cannot fail).</li>
+		</ul>
+		<p>
+			That is not bureaucracy — it is what makes the invariant enforceable.
+		</p>
+	</section>
+	<section>
+		<h1>Generics And <code>?Discard</code></h1>
+		<p>
+			A plain type parameter <code>&lt;T&gt;</code> on a <code>fn</code>, <code>impl</code> or <code>trait</code> <strong>implicitly requires <code>Discard</code></strong> — that is, “this type may be dropped.”
+			So a plain generic function <em>rejects linear arguments</em> with <code>type_argument</code>.
+		</p>
+		<p>
+			To accept one, opt out:
+		</p>
+		<figure>
+			<pre><code>
+fn pass&lt;T: ?Discard&gt;(move x: T) -&gt; T { x }
+			</code></pre>
+		</figure>
+		<p>
+			The body must then consume or return <code>T</code>, or you get <code>linear_not_consumed</code>.
+			Hand-written generic <code>impl</code>s need <code>impl&lt;T: ?Discard&gt;</code>.
+		</p>
+		<p>
+			Data headers are the other way round: <code>struct</code> and <code>enum</code> parameters carry <strong>no</strong> implicit <code>Discard</code>, so a plain <code>&lt;T&gt;</code> there already allows linear arguments.
+			Writing <code>?Discard</code> on a data header is an error; write <code>&lt;T: Discard&gt;</code> to opt <em>in</em>.
+			Never pair <code>?Discard</code> with <code>Discard</code>, <code>Clone</code> or <code>Copy</code>.
+		</p>
+		<p>
+			And one more: an error type in a <code>fails { E }</code> row must be <code>Discard</code>. A linear error type is <code>invalid_error_type</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Linear Values In Collections</h1>
+		<figure>
+			<pre><code>
+Vec.new_linear&lt;T&gt;()
+v.push_linear(move x)
+v.pop_linear() -&gt; T
+Vec.drain_with(move v) { move x =&gt; … }
+			</code></pre>
+		</figure>
+		<p>
+			A separate set of operations, because an ordinary <code>Vec&lt;T&gt;</code> may be dropped and a vector of linear values may not.
+			<code>drain_with</code> is how you consume them all on the way out.
+		</p>
+	</section>
+	<section>
+		<h1>Moving Linear Values Around</h1>
+		<figure>
+			<pre><code>
+std.mem.take(mut x)
+std.mem.replace(mut x, move v)
+std.Vec.take(mut v, i)
+std.Vec.replace(mut v, i, move x)
+			</code></pre>
+		</figure>
+		<p>
+			Remember that a <code>mut</code> place cannot be left empty between statements (<code>mut_place_empty</code>), so these swap operations are how you get a linear value out of a slot.
+		</p>
+		<p>
+			And the <code>Option</code> rules from <a href="../exercise-14-option-and-default/">Exercise 14</a>:
+		</p>
+		<ul>
+			<li><code>if x is .Some(v)</code> on a named local <strong>borrows</strong>. Write <code>if move x is .Some(v)</code> to consume it.</li>
+			<li><code>let .Some(v) = x else { … }</code> consumes an owned local.</li>
+			<li>Nested payloads like <code>Option&lt;Option&lt;Fd&gt;&gt;</code> need <code>match move x</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1><code>Shared&lt;T&gt;</code>: The One Place Blood Refcounts</h1>
+		<figure>
+			<pre><code>
+Shared.new(v)                 Shared.release(move s)
+Shared.new_mutex(v)           Shared.release_mutex(move s)
+Shared.new_atomic&lt;u64&gt;(0)     Shared.release_atomic(move s)
+s.share()                     // call inside fork { ... }
+Shared.with_mutex(s, f)       // forwards fails
+Shared.try_with_mutex(s, f)   // .None on contention
+Shared.try_unwrap_mutex(move s) -&gt; Result&lt;T, Shared&lt;Mutex&lt;T&gt;&gt;&gt;
+Shared.release_with(move s) { move v =&gt; … }
+Shared.release_mutex_with(move s) { move v =&gt; … }
+			</code></pre>
+		</figure>
+		<p>
+			The <code>_with</code> variants exist for when the payload is <em>itself</em> linear: ordinary <code>release_mutex</code> requires a discardable <code>T</code>, so you need the callback form to consume it on the last release.
+		</p>
+		<p>
+			<code>try_unwrap_mutex</code> returns <code>.Ok(value)</code> when you are the unique owner and <code>.Err(handle)</code> otherwise — and retrying immediately will not make another reference disappear, so do not loop on it.
+			It traps if the mutex is poisoned or currently locked.
+		</p>
+		<p>
+			Inside a <code>provide</code>, stateful layers help here: Blood emits a deferred release on exit for untaken linear <code>Shared</code> and <code>Mutex</code> <code>let</code> fields.
+			<code>Channel</code>, <code>Sink</code> and other linear state still need an explicit <code>defer</code> taking them by <code>move</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Cleanup And Linear Values Do Not Mix Casually</h1>
+		<p>
+			From <a href="../exercise-16-defer-and-errdefer/">Exercise 16</a>, repeated because it bites here:
+		</p>
+		<p>
+			If you are returning a linear value and a <code>defer</code> <em>fails</em>, the transfer is <strong>cancelled</strong> — and you get <code>linear_not_consumed</code>.
+			Handle cleanup errors locally before returning a linear value.
+		</p>
+		<p>
+			And the rule that trumps everything: <strong><code>defer</code> does not run on a trap.</strong>
+			Linear types guarantee you wrote the cleanup; they do not guarantee it executes if your program dies from an integer overflow.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+1 test, 1 passed
+
+# after deleting the defer:
+$ blood check
+error[linear_not_consumed]: `fd` must be consumed exactly once
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Delete the <code>defer</code> from <code>write_line</code> and read <code>linear_not_consumed</code>.</li>
+			<li>Close the descriptor twice. Read <code>use_after_move</code>.</li>
+			<li>Write your own <code>linear struct Ticket { id: u64 }</code> with <code>Ticket.open</code> and <code>Ticket.close(move t)</code>. Try to construct one from another namespace and read <code>privacy_violation</code>.</li>
+			<li>Write <code>fn pass&lt;T&gt;(move x: T) -&gt; T { x }</code> and call it with a <code>Ticket</code>. Read <code>type_argument</code>. Fix it with <code>?Discard</code>.</li>
+			<li>Write <code>fn drop_it&lt;T: ?Discard&gt;(move x: T) {}</code> — a function that takes a linear value and does nothing. Read why it will not compile.</li>
+			<li>Use a linear type in a <code>fails { E }</code> row. Read <code>invalid_error_type</code>.</li>
+			<li>Put <code>Ticket</code>s in a <code>Vec.new_linear</code>, then try to let the vector go out of scope. Then drain it with <code>drain_with</code>.</li>
+			<li>Put a <code>Ticket</code> in an <code>Option</code>. Try <code>if x is .Some(t) { Ticket.close(move t) }</code> and read what happens. Then write <code>if move x is .Some(t)</code>.</li>
+			<li><code>fork</code> a task and never join it. Read the refusal. Now cancel it instead.</li>
+			<li>Create a <code>Shared.new_mutex(0u64)</code>, <code>.share()</code> it into two forks, increment under the mutex, and release it. Then forget the release.</li>
+			<li>Use <code>std.r#test.TempDir.with_prefix</code> without the matching <code>close_quiet</code>.</li>
+			<li>Build a <code>Channel</code>, send into it, and join without closing the input. Watch it hang — then close first.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Why not just use destructors?</dt>
+			<dd>
+				<p>
+					Blood does not have them, deliberately.
+					A destructor is invisible at the call site — you cannot tell by reading the code that something happens at the end of the block, and you cannot make it fail usefully.
+					<code>linear</code> plus <code>defer</code> puts the cleanup in the source, where you can see it and where it can propagate an error.
+				</p>
+			</dd>
+			<dt>Is this Rust’s <code>#[must_use]</code>?</dt>
+			<dd>
+				<p>
+					Stronger. <code>#[must_use]</code> is a lint about a <em>return value</em>.
+					Linearity is a type property enforced on every path, and it applies to values you created, received, stored and moved — not just to ones you ignored.
+				</p>
+			</dd>
+			<dt>Is this affine or linear?</dt>
+			<dd>
+				<p>
+					Blood has both. The ordinary case is <strong>affine</strong> — use at most once, dropped automatically.
+					<code>linear</code> is <strong>exactly once</strong> — the compiler will not drop it for you.
+				</p>
+			</dd>
+			<dt>Can I clone a linear value?</dt>
+			<dd>
+				<p>
+					No. Linear types are not <code>Clone</code>, and neither is anything that owns one through a field or an element.
+					That is structural and not something you can override.
+				</p>
+			</dd>
+			<dt>What if I genuinely want to abandon one?</dt>
+			<dd>
+				<p>
+					Then the type should give you a function that says so — a <code>close_quiet</code>, a <code>release</code>, a <code>cancel</code>.
+					“Abandon it silently” is the thing linearity exists to prevent, so the escape hatch has to be written down by the type’s author.
+				</p>
+			</dd>
+			<dt>Does this cost anything at runtime?</dt>
+			<dd>
+				<p>
+					No. It is a compile-time property. <code>Shared&lt;T&gt;</code> costs an atomic refcount because of what it <em>is</em>, not because it is linear.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-24-refinement-types/" rel="prev">← Exercise 24: Refinement Types and Contracts</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-26-next-steps/" rel="next">Exercise 26: Packages, Performance and Next Steps →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
