@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Testing and Verification in the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="formal-methods" />
+<meta name="category" content="model-checking" />
+<meta name="category" content="programming-language" />
+<meta name="category" content="property-testing" />
+<meta name="category" content="testing" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Verification</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Testing and Verification in Blood</h1>
+			<p>
+				unit tests, property tests and a model checker — all in the toolchain, no plugins
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Most languages give you a test runner and leave property testing and model checking to third parties.
+		<a href="../">Blood</a> ships a test runner, a tape-based property tester, and a model checker that can report a verdict of <em>proved</em>.
+	</p>
+	<p>
+		This page walks the ladder from <code>assert</code> up to <code>linearizable</code>, and then says what the verdicts actually mean — because that last part is where it is easiest to fool yourself.
+	</p>
+	<section>
+		<h1>Rung One: Tests</h1>
+		<figure>
+			<pre><code>test "greets" { assert greet("blood") == "hello, blood" }</code></pre>
+		</figure>
+		<p>
+			Tests live beside the code, in a sibling <code>foo_tests.blood</code> (<code>*_spec.blood</code>, <code>tests.blood</code> and inline <code>test</code> blocks also work).
+			Test files may use <code>provide</code> and <code>?</code>.
+		</p>
+		<p>
+			Every <code>assert</code> is one check, and failures show concrete value diffs rather than just a line number.
+			Attributes cover the usual needs: <code>@tag("slow")</code>, <code>@skip("why")</code>, <code>@timeout(ms: 500)</code>, <code>@target(os: "macos")</code>.
+		</p>
+		<p>
+			<code>dbg(expr)</code> returns <code>expr</code> and prints to stderr — and is silent on Wasm, in release, and in <code>blood build</code> without <code>--dev</code>, so it cannot leak into a shipped binary.
+		</p>
+	</section>
+	<section>
+		<h1>Rung Two: Seeds and Tapes</h1>
+		<p>
+			Add a parameter and a test becomes randomized:
+		</p>
+		<figure>
+			<pre><code>test "rt" (seed: u64) {
+	provide { std.sys.MemFs } { assert round_trip()? == "hi" }
+}</code></pre>
+		</figure>
+		<p>
+			A <code>(seed: u64)</code> test runs seeds 0 through 7.
+			Add a tape — <code>(seed: u64, mut t: std.Tape)</code> — and you draw values from it with <code>t.pick(100)</code>, which gives the runner something to <strong>shrink</strong> when an assertion fails.
+		</p>
+		<p>
+			A failure prints a <code>bt1_</code> <strong>replay token</strong>.
+			<code>blood test --replay TOKEN</code> reruns exactly that case.
+			The token names an exact seeded root with no normalization, the draws must fit within 1,048,576 and must be read in full — so a token either reproduces the failure precisely or is rejected.
+		</p>
+		<p>
+			Tapes and replay need the VM engine (<code>--engine vm</code>, the default); <code>--engine native</code> and <code>--release</code> exist for speed.
+		</p>
+	</section>
+	<section>
+		<h1>Rung Three: <code>pkg/verify</code></h1>
+		<p>
+			Properties and model checking live in a package, added with <code>blood pkg add verify --test</code>.
+		</p>
+		<figure>
+			<pre><code>test "zigzag" {
+	verify.property(seed: 494, trials: 200) { mut t =&gt;
+		let bits = t.draw&lt;u64&gt;()
+		zigzag_decode(zigzag_encode(bits)) == bits
+	}
+}</code></pre>
+		</figure>
+		<p>
+			<code>verify.property</code> and <code>verify.check</code> run tape properties with shrinking, plus <code>replay:</code> and <code>regress:</code> for pinning known failures.
+			<code>verify.compare</code> shrinks differential failures — old implementation against new.
+			Draw helpers: <code>t.draw&lt;T&gt;()</code>, <code>pick(n)</code>, <code>uint_span(lo, hi)</code>, <code>vec(max, elem)</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Rung Four: Models</h1>
+		<p>
+			A <code>Model&lt;S, A&gt;</code> is a state machine: <code>init</code>, <code>actions</code>, <code>step</code> (returning <code>Option&lt;S&gt;</code>), and <code>check</code>.
+			You bind one with <code>let sp = verify.spec&lt;M, S, A&gt;(model)</code> and then run a driver:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Driver</th><th>What it checks</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>explore</code></td><td>reachable states satisfy <code>check</code></td></tr>
+					<tr><td><code>liveness</code></td><td>something good eventually happens</td></tr>
+					<tr><td><code>conform</code></td><td>a real implementation (<code>Sut&lt;S, A&gt;</code>) matches the model</td></tr>
+					<tr><td><code>linearizable</code></td><td>concurrent histories have a valid sequential order</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			<code>verify.simulate</code> and <code>simulate_with</code> need no model at all.
+			Each driver has a <code>try_*</code> form that asserts nothing and hands you the verdict.
+		</p>
+	</section>
+	<section>
+		<h1>Reading The Verdict</h1>
+		<p>
+			This is the part that matters most, and the part most likely to be quoted out of context.
+			A <code>Proof&lt;A&gt;</code> has five possible verdicts:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Verdict</th><th>What it actually means</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>.Proved</code></td><td>the state space was explored exhaustively</td></tr>
+					<tr><td><code>.Bounded</code></td><td>exhaustive <em>up to a bound</em> — beyond it, unknown</td></tr>
+					<tr><td><code>.Sampled</code></td><td>sampled, not exhausted — this is testing, not proof</td></tr>
+					<tr><td><code>.Violated</code></td><td>a counterexample was found</td></tr>
+					<tr><td><code>.Unknown</code></td><td>inconclusive</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			Model drivers assert <code>.Proved</code> (<code>linearizable</code> with <code>replay</code> also accepts <code>.Sampled</code>).
+			<code>property</code>, <code>compare</code> and <code>sp.campaign</code> accept either.
+			<code>try_*</code>, <code>simulate</code> and <code>verify.campaign</code> assert nothing — you must call <code>proof.assert_ok()</code> or <code>explored.verdict.assert_proved()</code> yourself.
+		</p>
+		<p>
+			<strong>The distinction between <code>.Proved</code> and <code>.Bounded</code> is the whole ballgame.</strong>
+			“Model checked” in a README can mean either.
+			A <code>.Bounded</code> verdict on a three-node model says nothing about four nodes.
+		</p>
+	</section>
+	<section>
+		<h1>Two Tools Against Fooling Yourself</h1>
+		<p>
+			A test suite that passes because it never exercises anything is the oldest failure mode there is.
+			<code>pkg/verify</code> ships two countermeasures, and they are the most interesting thing in the package.
+		</p>
+		<dl>
+			<dt><code>verify.ReachTracker</code> — against vacuous passes</dt>
+			<dd>
+				You declare in advance what should be reached: <code>rt.expect(.Sometimes, name)</code>, or <code>.Always</code>, or <code>.Reachable</code>.
+				Then you record <code>always</code>, <code>always_or_unreachable</code>, <code>sometimes</code>, <code>reachable</code>, <code>unreachable</code> as the run proceeds, and finish with <code>rt.assert_all()</code>.
+				A property that passed without ever reaching the interesting branch now fails.
+			</dd>
+			<dt><code>verify.breaks</code> — mutation testing</dt>
+			<dd>
+				<code>verify.breaks(mutant, proof, .{}).assert_caught()</code> deliberately breaks the implementation and asserts that your proof <em>notices</em>.
+				<code>verify.assert_all_break(checks)</code> does a batch.
+				This tests the test.
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>The Runner</h1>
+		<p>
+			A selection of <code>blood test</code> flags worth knowing:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Flag</th><th>Effect</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>-k TEXT</code>, <code>--list</code></td><td>filter by name; list only</td></tr>
+					<tr><td><code>--tag A,B</code>, <code>--skip-tag A</code></td><td>include tagged; exclude tagged</td></tr>
+					<tr><td><code>--seed S</code>, <code>--seeds START:COUNT</code></td><td>one seed; a sweep</td></tr>
+					<tr><td><code>--fuzz N</code> or <code>Ns</code></td><td>candidate count, or a timed search</td></tr>
+					<tr><td><code>--replay TOKEN</code></td><td>rerun exactly one recorded case</td></tr>
+					<tr><td><code>--trace TEST</code></td><td>verdict, frames and the last 256 events for one VM case</td></tr>
+					<tr><td><code>--guard</code>, <code>--asan</code>, <code>--tsan</code>, <code>--ubsan</code></td><td>sanitizers (<code>--ubsan</code> covers C and Objective-C; Blood checks arithmetic and bounds itself)</td></tr>
+					<tr><td><code>--failed</code>, <code>--last</code>, <code>--slowest N</code></td><td>rerun failures; last report; slowest N</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			No match exits <code>2</code> — so a typo in a filter cannot masquerade as a green run.
+			That is a small decision and a good one.
+		</p>
+	</section>
+	<section>
+		<h1>What To Make Of It</h1>
+		<p>
+			Having all of this in one toolchain, with one vocabulary, is a genuine convenience.
+			The <code>ReachTracker</code> and <code>verify.breaks</code> in particular show someone thinking about the ways verification lies to you, which is not universal in this space.
+		</p>
+		<p>
+			Two cautions.
+			First, a model checker checks your <em>model</em>; <code>conform</code> is the bridge to the real implementation, and it is the driver that earns the rest their meaning.
+			Second, none of this is a substitute for the compiler being sound — and as of <time datetime="2026-12-30">December 2026</time> Blood has published high-severity advisories for use-after-free reachable from safe code.
+			A proof about your model does not help if the code generator is wrong.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/testing.md</code>.</li>
+			<li><code>anomalyco/blood</code>: <code>pkg/verify</code>.</li>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/references/language.md</code>, §“Tests” and §“Live today”.</li>
+			<li>In the compiler itself: <code>blood guide testing</code>, <code>blood map --sig 'verify.*'</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood</a> (the guide)</li>
+			<li><a href="../derive/">Compile-Time Code Generation in Blood</a></li>
+			<li><a href="../learn-the-hard-way/exercise-06-your-first-test/">Exercise 6: Your First Test</a></li>
+			<li><a href="../learn-the-hard-way/exercise-21-property-testing/">Exercise 21: Property Testing</a></li>
+			<li><a href="../learn-the-hard-way/exercise-22-model-checking/">Exercise 22: Model Checking</a></li>
+			<li><a href="../learn-the-hard-way/exercise-24-refinement-types/">Exercise 24: Refinement Types</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../author.html"></include>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
