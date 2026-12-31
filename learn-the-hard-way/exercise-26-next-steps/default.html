@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 26: Packages, Performance and Next Steps — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="benchmarks" />
+<meta name="category" content="blood" />
+<meta name="category" content="capabilities" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="packages" />
+<meta name="category" content="performance" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 26</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 26: Packages, Performance and Next Steps</h1>
+			<p>
+				shipping it, measuring it, and what to read after this
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<section>
+		<h1>Packages</h1>
+		<figure>
+			<pre><code>
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    grants: [
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}
+			</code></pre>
+		</figure>
+		<p>
+			Only <code>name</code> is required. A <code>workspace.blood</code> groups members:
+		</p>
+		<figure>
+			<pre><code>
+Workspace { members: ["app", "pkg/*"] }
+			</code></pre>
+		</figure>
+		<p>
+			Sources:
+		</p>
+		<dl>
+			<dt><code>.Blood</code></dt>
+			<dd><p>A first-party package, fetched at <em>your compiler’s</em> <code>vX.Y.Z</code> tag. You cannot pin a different tag.</p></dd>
+			<dt><code>.Path { path: "../shared" }</code></dt>
+			<dd><p>A workspace folder.</p></dd>
+			<dt><code>.Git { url, tag | branch | rev, path? }</code></dt>
+			<dd><p>Any repository. <code>path</code> picks a subfolder.</p></dd>
+		</dl>
+		<p>
+			<code>package.lock</code> pins contents. There is <strong>no central registry</strong> — you publish by pushing to Git and tagging, and others add <code>github:owner/repo@v0.1.0</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Capabilities</h1>
+		<p>
+			This is the part of the package system worth understanding, because it is unusual.
+		</p>
+		<figure>
+			<pre><code>
+caps: [.Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler]
+caps: []          // none
+			</code></pre>
+		</figure>
+		<p>
+			A package’s <code>caps</code> bounds what it may <code>provide</code>, what its <code>main</code>s may need, and what it can pass on to <em>its</em> dependencies.
+			A fetched package that reaches for something ungranted is refused by <code>blood check</code>.
+			Transitive dependencies need an explicit <code>Grant</code> naming the <code>via</code> chain, and <code>blood pkg add</code> prints the <code>Grant</code>s you are missing without editing anything.
+		</p>
+		<p>
+			Two rules that catch people:
+		</p>
+		<ul>
+			<li>
+				<strong>Set <code>caps</code> on every workspace member you want limited.</strong>
+				An omitted <code>caps</code> allows everything locally, even if the <code>Dep { caps }</code> line says <code>[]</code>.
+			</li>
+			<li>
+				<strong>C code needs <code>allow_ffi</code> or <code>allow_callbacks</code>.</strong>
+			</li>
+		</ul>
+		<p>
+			And the honest limits, straight from <code>SECURITY.md</code>:
+		</p>
+		<blockquote>
+			<p>
+				In your own workspace, <code>caps</code> limits a package only if that package’s own <code>package.blood</code> sets it, and it doesn’t limit services that a caller passes in.
+				<code>allow_ffi: true</code> lets a package run native code with all of your program’s privileges. <strong>It is not a sandbox.</strong>
+			</p>
+		</blockquote>
+	</section>
+	<section>
+		<h1>Pinning The Compiler</h1>
+		<p>
+			Given that Blood shipped ten releases in nine days, do this on day one:
+		</p>
+		<figure>
+			<pre><code>
+toolchain: "0.0.28"
+			</code></pre>
+		</figure>
+		<figure>
+			<pre><code>
+blood toolchain use 0.0.28
+blood toolchain install 0.0.28
+blood toolchain list
+			</code></pre>
+		</figure>
+		<p>
+			And when you move:
+		</p>
+		<figure>
+			<pre><code>
+blood update
+blood pkg update
+blood rewrite --to 0.0.28 --from 0.0.27
+blood rewrite --to 0.0.28 --from 0.0.27 --apply
+			</code></pre>
+		</figure>
+		<p>
+			Each release attaches <code>UPGRADE.md</code> and <code>api-diff.txt</code>. Read them. They are specific.
+		</p>
+	</section>
+	<section>
+		<h1>Measuring</h1>
+		<figure>
+			<pre><code>
+blood bench
+blood bench -k substring
+blood bench --compare REF
+blood profile ENTRY
+blood profile ENTRY --alloc
+blood profile ENTRY --heap-live
+blood profile ENTRY --compare TAG
+blood test --slowest 10
+			</code></pre>
+		</figure>
+		<p>
+			And the attributes:
+		</p>
+		<dl>
+			<dt><code>@budget(max_heap_allocs: 0)</code></dt>
+			<dd>
+				<p>
+					Assert that a code path allocates nothing. Also <code>max_steps</code> and <code>max_buffer_copies</code>.
+					<strong>Put it on a test wrapper, not on a hot leaf function.</strong>
+					Exceeding it is a trap: <code>heap_budget_exceeded</code>, <code>step_budget_exceeded</code>, <code>buffer_copy_budget_exceeded</code>.
+				</p>
+			</dd>
+			<dt><code>@overflow(wrap)</code></dt>
+			<dd><p>For hashes and checksums. Division and remainder stay checked.</p></dd>
+			<dt><code>@align(N)</code>, <code>@repr(C)</code>, <code>std.sync.CachePadded&lt;T&gt;</code></dt>
+			<dd><p>Layout control.</p></dd>
+		</dl>
+		<p>
+			The guidance from Blood’s own contributing docs, which is good general advice:
+			<strong>give the compiler version and the machine with every measurement.</strong>
+		</p>
+	</section>
+	<section>
+		<h1>Going Fast</h1>
+		<p>
+			In rough order of how much they usually matter:
+		</p>
+		<ol>
+			<li>
+				<strong>Stop cloning.</strong> Work the <a href="../exercise-12-views-and-slices/">clone ladder</a>, and check the “Clones / Prefer” table in <code>blood guide traps</code>. Measure with <code>--alloc</code>.
+			</li>
+			<li>
+				<strong>Reuse buffers.</strong> <code>v.clear()</code> and <code>bytes.clear()</code> keep capacity. <code>Vec.with_capacity</code> before a known-size loop.
+			</li>
+			<li>
+				<strong>Pick the right collection operation.</strong> <code>retain</code> over <code>filter</code>, <code>get_view</code> over <code>get</code>, <code>keys_view()</code> over <code>keys()</code>.
+			</li>
+			<li>
+				<strong>Help the optimiser.</strong> A loop condition or a <code>requires</code> clause that proves an index in bounds removes the check. (<a href="../exercise-24-refinement-types/">Exercise 24</a>.)
+			</li>
+			<li>
+				<strong>Go parallel.</strong> <code>par_map</code>, <code>par_for_chunks_mut</code>. (<a href="../exercise-23-structured-concurrency/">Exercise 23</a>.)
+			</li>
+			<li>
+				<strong>Go wide.</strong> <code>std.simd</code> — and note that it is safe, with no <code>unsafe</code> block, which is more than the Rust equivalent can say.
+			</li>
+			<li>
+				<strong>Change the layout.</strong> <code>@derive(std.SoA)</code> for columnar data.
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Other Targets</h1>
+		<figure>
+			<pre><code>
+blood build app.main --target wasm32-unknown-unknown
+blood build app.main --target wasm32-wasip1
+blood build app.main --emit cdylib --emit-header
+blood build app.main --emit staticlib
+			</code></pre>
+		</figure>
+		<p>
+			WebAssembly is single-threaded (<code>Tasks.width() == 1</code>, <code>PoolTasks</code> runs inline).
+			<code>wasm32-unknown-unknown</code> is freestanding; <code>wasm32-wasip1</code> supports <code>std.sys.Stdio</code>.
+			SIMD128 is on by default. Linking needs <code>wasm-ld</code>.
+		</p>
+		<p>
+			For C interop: <code>blood guide ffi</code>, <code>@derive(abi.C)</code>, <code>extern service</code>, <code>@export</code>, and the <code>examples/c-library/</code> and <code>examples/c-host/</code> folders in the repository.
+		</p>
+	</section>
+	<section>
+		<h1>Where To Go Next</h1>
+		<section>
+			<h1>Read these, in this order</h1>
+			<dl>
+				<dt><code>blood guide</code></dt>
+				<dd>
+					<p>
+						Offline, one screen each, no project needed:
+						<code>language</code>, <code>ownership</code>, <code>effects</code>, <code>bytes</code>, <code>packages</code>, <code>concurrency</code>, <code>testing</code>, <code>ui</code>, <code>perf</code>, <code>ffi</code>, <code>style</code>, <code>naming</code>, <code>traps</code>, <code>upgrading</code>.
+						<strong>Read <code>traps</code> first.</strong>
+					</p>
+				</dd>
+				<dt><code>skills/blood/SKILL.md</code></dt>
+				<dd><p>The densest single document about the language. Written for agents, excellent for humans.</p></dd>
+				<dt><code>skills/blood/references/{language,errors,traps}.md</code></dt>
+				<dd><p>The full language reference, every diagnostic code with its fix, and the gotcha list.</p></dd>
+				<dt><code>examples/</code> and <code>apps/</code></dt>
+				<dd><p>Whole programs. <code>apps/bgrep</code>, <code>apps/bfd</code>, <code>apps/bjq</code> are real tools. <code>examples/easyracer/</code> is all fifteen structured-concurrency scenarios.</p></dd>
+				<dt><code>pkg/</code></dt>
+				<dd><p>Sixty-odd first-party packages, all readable Blood.</p></dd>
+			</dl>
+		</section>
+		<section>
+			<h1>Learn the tools that replace a documentation site</h1>
+			<figure>
+				<pre><code>
+blood guide std
+blood show --docs std.sys.Fs.write_atomic
+blood show --sig --callers --expanded SYM
+blood map --sig 'std.text.*'
+blood map --sig 'std.*gzip*'
+blood map --outline FILE.blood
+blood pkg search
+blood test --list SYM
+blood lint --dead --entry app.main
+				</code></pre>
+			</figure>
+		</section>
+		<section>
+			<h1>Build something small</h1>
+			<p>
+				The honest recommendation, given where the language is: build a <strong>throwaway command-line tool</strong>.
+				Something you would otherwise write in a shell script or Python.
+			</p>
+			<p>
+				You will exercise the parts of Blood that are solid — the CLI derive, the effect system, the test story, the single static binary — and you will not be exposed to the parts that are not: unaudited cryptography, an incomplete ownership checker, and syntax that may move under you.
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>What Not To Do Yet</h1>
+		<p>
+			Repeating this one last time, because it matters and because the benchmark table is seductive:
+		</p>
+		<ul>
+			<li>
+				<strong>Do not put Blood in production.</strong> Early pre-alpha. No backward compatibility before 1.0.
+			</li>
+			<li>
+				<strong>Do not use <code>std.crypto</code>, <code>pkg/tls</code> or friends for anything real.</strong>
+				Unaudited. Terminate <abbr title="Transport Layer Security">TLS</abbr> in front with Caddy, nginx, HAProxy or Cloudflare, or use the AWS-LC backends — which are audited <em>upstream</em>, though Blood’s wrapper around them is not.
+			</li>
+			<li>
+				<strong>Do not assume the ownership checker is sound.</strong>
+				Five high-severity use-after-free advisories in the first week, all in <em>safe</em> code. (<a href="../../history/first-advisories/">The First Security Advisories</a>.)
+			</li>
+			<li>
+				<strong>Do not believe a benchmark you did not run.</strong>
+				Almost every published figure is Anomaly’s. Independent re-runs have been mixed, and the most careful one credited the gains to <em>redesign</em>, not to the language.
+			</li>
+			<li>
+				<strong>Do not use <code>std.Map</code> for untrusted keys.</strong> <code>std.SecureMap</code>.
+			</li>
+			<li>
+				<strong>Do not reuse a <code>.blood/</code> cache from a repository you do not trust.</strong>
+			</li>
+		</ul>
+		<p>
+			None of this is a reason not to learn Blood. All of it is a reason not to ship it yet.
+		</p>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Convert your project to a workspace with <code>blood new --workspace</code> and move the code into a member.</li>
+			<li>Add <code>caps: []</code> to a member and watch what stops compiling.</li>
+			<li>Add the <code>http</code> package with <code>blood pkg add http --dry-run</code>. Read the <code>Grant</code>s it says you need, add them, then add it for real.</li>
+			<li>Run <code>blood pkg why http</code> and <code>blood pkg info http</code>.</li>
+			<li>Pin a toolchain, then set <code>BLOOD_TOOLCHAIN=local</code> and confirm it is ignored.</li>
+			<li>Write a benchmark and run <code>blood bench</code>. Then change the code and run <code>blood bench --compare</code>.</li>
+			<li>Put <code>@budget(max_heap_allocs: 0)</code> on a test wrapper around a function you believe allocates nothing. Find out whether you were right.</li>
+			<li>Profile something with <code>blood profile ENTRY --alloc</code> and find your worst clone.</li>
+			<li>Build for <code>wasm32-wasip1</code> and run it with a WASI runtime. Compare the gzipped size to an equivalent Rust build.</li>
+			<li>Build a <code>cdylib</code> with <code>--emit-header</code> and call it from a C program. <code>examples/c-host/</code> shows how.</li>
+			<li>Publish a tiny library: <code>blood new mylib --lib</code>, push, <code>git tag v0.1.0</code>, then add it from another project as <code>github:owner/mylib@v0.1.0</code>.</li>
+			<li>Read <code>blood guide traps</code> start to finish. Count how many of them you have already hit in this course.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Should I use Blood for my next project?</dt>
+			<dd>
+				<p>
+					For a side project, a tool you will throw away, or to learn from — yes, it is genuinely interesting and the toolchain is pleasant.
+				</p>
+				<p>
+					For anything with users, a deadline, or untrusted input — no, not in December 2026.
+					Ask again in a year, when the ownership checker has had time to stabilise and somebody has audited the cryptography.
+				</p>
+			</dd>
+			<dt>What is actually worth stealing from Blood?</dt>
+			<dd>
+				<p>
+					Three things, and you can have them in any language.
+				</p>
+				<p>
+					<strong>Declared effects.</strong> Make I/O visible in signatures and swappable in tests.
+					<strong>Tests beside code, with a runner that skips what cannot have changed.</strong>
+					<strong>Verification in the box</strong> — property tests and a model checker that are a package away rather than a second language.
+				</p>
+			</dd>
+			<dt>Will Blood still exist in two years?</dt>
+			<dd>
+				<p>
+					Unknowable. It has one company behind it, does not take outside pull requests, and its author has said the public compiler is a “minimum viable compiler” that is “nowhere near its final form.”
+					Those are not reassuring facts, but they are honest ones, which counts for something.
+				</p>
+			</dd>
+			<dt>Is it really faster than Rust?</dt>
+			<dd>
+				<p>
+					<code>blood check</code> is dramatically faster at incremental checking. <code>blood build</code> is around 13× <em>slower</em> to a runnable program.
+					Generated code is competitive, which is mostly a statement about LLVM, and the team is working on replacing that backend.
+				</p>
+				<p>
+					The runtime benchmark claims are Anomaly’s own and have not held up well to independent re-runs.
+					(See <a href="../../history/">the history</a>.)
+				</p>
+			</dd>
+			<dt>Where do I ask questions?</dt>
+			<dd>
+				<p>
+					GitHub issues (ideas and bugs are welcome), or the project Discord linked from <code>blood-lang.org</code>.
+					Note that <strong>outside pull requests are not accepted</strong> — so a bug report is the contribution you can make.
+					Security problems go through private advisories, not public issues.
+				</p>
+			</dd>
+			<dt>I finished. Now what?</dt>
+			<dd>
+				<p>
+					Read <code>apps/bgrep</code>. It is a complete, fast, real program written in Blood by the people who designed it, and reading somebody good writing idiomatic code in a new language is worth more than any tutorial — including this one.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Learn Blood The Hard Way</a> (all exercises)</li>
+			<li><a href="../../">Blood (the language)</a></li>
+			<li><a href="../../history/">History of Blood</a></li>
+		</ul>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-25-linear-types/" rel="prev">← Exercise 25: Linear Types and Resources</a></li>
+			<li><a href="../">All Exercises</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
