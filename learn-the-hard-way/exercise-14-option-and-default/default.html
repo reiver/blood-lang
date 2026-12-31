@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 14: Option and ?? — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="null" />
+<meta name="category" content="option" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 14</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 14: <code>Option</code> and <code>??</code></h1>
+			<p>
+				absence without null, and the one precedence rule that will catch you
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace opt
+
+pub struct Config { port: Option&lt;u64&gt;, host: Option&lt;str&gt; }
+
+pub fn port_or_default(c: Config) -&gt; u64 {
+    c.port ?? 8080
+}
+
+pub fn describe(c: Config) -&gt; str {
+    if c.host is .Some(h) { "host is $h" } else { "no host" }
+}
+
+pub fn first_long(xs: Vec&lt;str&gt;) -&gt; Option&lt;str&gt; {
+    for x in xs {
+        if x.len() &gt; 3 { return .Some(x.clone()) }
+    }
+    .None
+}
+
+pub fn require_host(c: Config) -&gt; str {
+    let .Some(h) = c.host else { return "localhost" }
+    h
+}
+
+pub fn doubled(o: Option&lt;u64&gt;) -&gt; Option&lt;u64&gt; {
+    o.map { n =&gt; n * 2 }
+}
+
+test "defaults" {
+    let a = Config { port: .Some(443), host: .None }
+    let b = Config { port: .None, host: .Some("example.com") }
+    assert port_or_default(a) == 443
+    assert port_or_default(b) == 8080
+    assert describe(b) == "host is example.com"
+    assert describe(a) == "no host"
+}
+
+test "finding and defaulting" {
+    assert first_long(["ab", "abcd"]) == .Some("abcd")
+    assert first_long(["ab"]) == .None
+    assert require_host(Config { port: .None, host: .None }) == "localhost"
+    assert doubled(.Some(4)) == .Some(8)
+    assert doubled(.None) == .None
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>There Is No Null</h1>
+		<p>
+			<code>Option&lt;T&gt;</code> is an ordinary enum with two variants, <code>.Some(v)</code> and <code>.None</code>, marked <code>@prelude</code> so you can write it bare.
+		</p>
+		<p>
+			Everything from <a href="../exercise-08-enums-and-pattern-matching/">Exercise 8</a> applies to it.
+			Rule P′ is why you write <code>.Some(x)</code> rather than <code>.Some { value: x }</code>.
+		</p>
+		<p>
+			And the same expression-versus-pattern asymmetry: in an expression you need <code>.Some(x)</code> or <code>Option.Some(x)</code>, because bare <code>Some(x)</code> is <code>unbound_name</code>; in a pattern, all the spellings work.
+		</p>
+	</section>
+	<section>
+		<h1><code>??</code></h1>
+		<p>
+			<code>??</code> turns a <code>.None</code> <em>or a failure</em> into a default:
+		</p>
+		<figure>
+			<pre><code>
+c.port ?? 8080
+std.num.parse_u64(text.trim()) ?? 25
+counts.lookup(word) ?? 0
+			</code></pre>
+		</figure>
+		<p>
+			It is <strong>right-associative</strong>: <code>a ?? b ?? c</code> groups as <code>a ?? (b ?? c)</code>.
+		</p>
+		<p>
+			Note that it works on both <code>Option</code> and failures, which makes it the single most common operator in idiomatic Blood.
+			It is also the lowest-precedence thing in the language except assignment — which leads directly to the next section.
+		</p>
+	</section>
+	<section>
+		<h1>The Precedence Trap</h1>
+		<p>
+			<strong><code>is</code> binds tighter than <code>??</code>.</strong>
+		</p>
+		<figure>
+			<pre><code>
+a ?? .None is .Some(_)        // parses as:  a ?? (.None is .Some(_))
+(a ?? .None) is .Some(_)      // what you meant
+			</code></pre>
+		</figure>
+		<p>
+			Write the parentheses. The language reference calls this out explicitly, which means enough people hit it to be worth documenting.
+		</p>
+	</section>
+	<section>
+		<h1>The Four Ways To Open One</h1>
+		<dl>
+			<dt><code>??</code> — I have a default</dt>
+			<dd><p><code>let port = c.port ?? 8080</code></p></dd>
+			<dt><code>is .Some(v)</code> — I want to branch</dt>
+			<dd><p><code>if c.host is .Some(h) { … } else { … }</code></p></dd>
+			<dt><code>let … else</code> — the <code>None</code> case bails out</dt>
+			<dd><p><code>let .Some(h) = c.host else { return "localhost" }</code></p></dd>
+			<dt><code>match</code> — I am doing something different in each case</dt>
+			<dd><p>And if there are only two arms, the style guide says use <code>is</code>.</p></dd>
+		</dl>
+		<p>
+			There is also <code>?</code>: inside a function that itself returns an <code>Option</code>, <code>o?</code> returns <code>.None</code> early.
+			That only works in an <code>Option</code>-returning function — it is not a general unwrap.
+		</p>
+	</section>
+	<section>
+		<h1>The Methods</h1>
+		<figure>
+			<pre><code>
+.is_some()  .is_none()
+
+// these take `move o`:
+.unwrap_or(move fallback) -&gt; T
+.map((move T) -&gt; U fails E) -&gt; Option&lt;U&gt; fails E
+			</code></pre>
+		</figure>
+		<p>
+			Note that <code>.map</code> forwards failures — the closure may <code>fail</code>, and the <code>Option&lt;U&gt;</code> comes back with that failure declared.
+		</p>
+		<p>
+			There is deliberately not much here. Blood would rather you pattern-matched than chained combinators.
+		</p>
+	</section>
+	<section>
+		<h1><code>Option</code> Versus Failure</h1>
+		<p>
+			A real design question, and Blood has an opinion:
+		</p>
+		<dl>
+			<dt>Use <code>Option&lt;T&gt;</code> when absence is <em>normal</em></dt>
+			<dd>
+				<p>
+					A map key that might not be there. A configuration value the user did not set. The first element of a possibly-empty list.
+				</p>
+			</dd>
+			<dt>Use <code>fails { E }</code> when absence is <em>exceptional</em></dt>
+			<dd>
+				<p>
+					A file that should exist. A field that must be present in a parsed record. Something that means the caller made a mistake.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			This is why the collections give you both: <code>m.lookup(k)</code> returns an <code>Option</code>, and <code>m.get(k)</code> fails with <code>NotFound</code>.
+			Pick the one that matches what the absence <em>means</em> in your program.
+		</p>
+	</section>
+	<section>
+		<h1>A Note On Linear Values</h1>
+		<p>
+			This one will not bite you until <a href="../exercise-25-linear-types/">Exercise 25</a>, but it belongs here:
+		</p>
+		<ul>
+			<li>For <code>Option&lt;linear T&gt;</code>, <code>if x is .Some(v)</code> on a <em>named local</em> <strong>borrows</strong>. Write <code>if move x is .Some(v)</code> to consume it.</li>
+			<li><code>let .Some(v) = x else { … }</code> consumes an owned local.</li>
+			<li>Nested linear payloads like <code>Option&lt;Option&lt;Fd&gt;&gt;</code> still need <code>match move x</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Write <code>let x = Some(1)</code> and read <code>unbound_name</code>. Fix it two ways.</li>
+			<li>Write <code>let x: Option&lt;u64&gt; = .None</code> and then <code>x ?? 0</code>. Now remove the type annotation and see what breaks.</li>
+			<li>Write <code>a ?? .None is .Some(_)</code> and work out what it parsed as. Then add the parentheses.</li>
+			<li>Write <code>a ?? b ?? c</code> with three <code>Option</code>s and confirm the right-associative grouping by making <code>b</code> the one that is <code>.Some</code>.</li>
+			<li>Use <code>o?</code> inside a function returning <code>u64</code> rather than <code>Option&lt;u64&gt;</code>. Read the error.</li>
+			<li>Convert <code>describe</code> from <code>is</code> to a <code>match</code>, then back. Note which the style guide prefers.</li>
+			<li>Write <code>if c.host is .Some(h) &amp;&amp; h.len() &gt; 3 { h }</code>. Then swap the operands of <code>&amp;&amp;</code> and watch <code>h</code> go out of scope.</li>
+			<li>Replace <code>first_long</code>’s <code>.clone()</code> with a returned <code>Option&lt;view str&gt;</code>. Does it compile? What does the caller now have to keep alive?</li>
+			<li>Use <code>.map</code> with a closure that can <code>fail</code>, and declare the failure on the enclosing function.</li>
+			<li>Write a function whose signature says <code>Option&lt;T&gt;</code> and one that says <code>fails { NotFound }</code> for the same lookup. Decide which is right for your case, and write down why.</li>
+			<li>Nest them: <code>Option&lt;Option&lt;u64&gt;&gt;</code>. Flatten it with a <code>match</code>. Then decide never to do that again.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is there an <code>unwrap()</code> that panics?</dt>
+			<dd>
+				<p>
+					No, and the absence is deliberate.
+					Your options are <code>??</code> with a default, <code>let … else</code> with a bail-out, <code>is</code> with a branch, or <code>?</code> to propagate.
+					If you genuinely want “this cannot be <code>None</code> and I want a trap if it is,” use <code>.get(i)?</code> or index, which trap on their own terms.
+				</p>
+			</dd>
+			<dt>Does <code>Option&lt;T&gt;</code> cost anything?</dt>
+			<dd>
+				<p>
+					It is an ordinary enum, so it costs a tag plus the payload, subject to the usual layout rules.
+					There is no guaranteed niche optimisation documented, so do not assume <code>Option&lt;Box&lt;T&gt;&gt;</code> is pointer-sized.
+					Measure with <code>std.mem.size_of&lt;T&gt;()</code> if it matters.
+				</p>
+			</dd>
+			<dt>Can I <code>??</code> a <code>Result</code>?</dt>
+			<dd>
+				<p>
+					Yes — <code>??</code> handles both a <code>.None</code> and a failure. That is why <code>std.num.parse_u64(s) ?? 25</code> reads so well.
+				</p>
+			</dd>
+			<dt>Why does <code>.map</code> take <code>move o</code>?</dt>
+			<dd>
+				<p>
+					Because it produces a new <code>Option&lt;U&gt;</code> and the payload has to come from somewhere. Consuming the original avoids a clone.
+				</p>
+			</dd>
+			<dt>How do I turn a <code>Result</code> into an <code>Option</code>?</dt>
+			<dd>
+				<p>
+					<code>r.ok()</code> gives <code>Option&lt;T&gt;</code> and <code>r.err()</code> gives <code>Option&lt;E&gt;</code>, both taking <code>move r</code>.
+					And <code>try f()</code> turns a failing call into a <code>Result</code> in the first place.
+				</p>
+			</dd>
+			<dt>Is <code>Option</code> comparable?</dt>
+			<dd>
+				<p>
+					Yes, when <code>T</code> is. That is why <code>assert first_long(…) == .None</code> works in the test above.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-13-vec-map-and-set/" rel="prev">← Exercise 13: <code>Vec</code>, <code>Map</code> and <code>Set</code></a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-15-failures/" rel="next">Exercise 15: Failures →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
