@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 17: Services — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="dependency injection" />
+<meta name="category" content="effect system" />
+<meta name="category" content="layer" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="needs" />
+<meta name="category" content="provide" />
+<meta name="category" content="services" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 17</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 17: Services</h1>
+			<p>
+				<code>needs</code>, <code>service</code>, <code>layer</code>, <code>provide</code> — the best idea in the language
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Everything else in Blood has an analogue in some other language.
+		This is the part that is genuinely worth stealing.
+	</p>
+	<figure>
+		<pre><code>
+namespace notes
+
+pub fn save_note(path: str, body: [u8]) -&gt; u64
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError }
+{
+    let ts = std.sys.Clock.now()
+    std.sys.Fs.write_atomic(path, body)?
+    ts
+}
+
+pub fn page_size() -&gt; u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("page_size.txt") ?? ""
+    std.num.parse_u64(text.trim()) ?? 25
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let _ = save_note("a.txt", b"hi")?
+}
+
+test "save a note" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        assert save_note("/a.txt", b"hi")? == 0
+        assert std.sys.Fs.read_text("/a.txt")? == "hi"
+    }
+}
+
+test "read the page size from a file" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("page_size.txt", "50\n")?
+        assert page_size() == 50
+    }
+}
+
+test "a missing file falls back" {
+    provide { std.sys.MemFs } {
+        assert page_size() == 25
+    }
+}
+		</code></pre>
+	</figure>
+	<p>
+		Run <code>blood test</code>. Those three tests touch <strong>no disk</strong> and read <strong>no clock</strong>, and <code>save_note</code> did not have to be written any differently to make that true.
+	</p>
+	<section>
+		<h1>The Four Words</h1>
+		<dl>
+			<dt><code>service</code> — an interface</dt>
+			<dd>
+				<p>
+					A named set of operations. <code>std.sys.Fs</code>, <code>std.sys.Clock</code>, <code>std.sys.Net</code>, <code>std.sys.Stdio</code>, <code>std.tasks.Tasks</code> are services.
+					You can declare your own.
+				</p>
+			</dd>
+			<dt><code>needs { … }</code> — a requirement</dt>
+			<dd>
+				<p>
+					A row on a function saying which services it uses.
+					It propagates: everything that calls a function with a <code>needs</code> row must declare those needs too, until something provides them.
+				</p>
+			</dd>
+			<dt><code>layer</code> — an implementation</dt>
+			<dd>
+				<p>
+					A concrete implementation of a service. <code>std.sys.Clock.Live</code>, <code>std.sys.Clock.Fixed</code>, <code>std.sys.MemFs</code>, <code>std.sys.Stdio.Capture</code>.
+				</p>
+			</dd>
+			<dt><code>provide { … } { … }</code> — wiring</dt>
+			<dd>
+				<p>
+					Supplies layers for the enclosed block.
+					Only <strong>roots</strong> — <code>main</code> and tests — can wire host services freely.
+					A helper that tries will get <code>service_wiring</code>, because it would be smuggling authority.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			The crucial performance fact: <strong>the compiler resolves service calls at compile time.</strong>
+			This is not a virtual table. There is no dynamic dispatch to pay for.
+		</p>
+	</section>
+	<section>
+		<h1>Declaring Your Own</h1>
+		<figure>
+			<pre><code>
+pub service Greeter default Greeter.Plain {
+    fn greet(name: str) -&gt; str;
+}
+
+pub layer Greeter.Plain: Greeter {
+    fn greet(name: str) -&gt; str { "hi $name" }
+}
+
+pub layer Greeter.Shouty: Greeter {
+    fn greet(name: str) -&gt; str { "HI ${std.text.ascii_upper_str(name)}" }
+}
+
+pub layer Quiet = { std.sys.Clock.Fixed, Greeter.Plain }
+			</code></pre>
+		</figure>
+		<p>
+			A service may name a <strong>default layer</strong>. A <code>main</code> that writes <code>needs { Greeter }</code> then gets <code>Greeter.Plain</code> with no <code>provide</code> at all.
+			(A default layer must be simple: it cannot fail, take parameters, bind <code>let</code> steps, or register <code>defer</code>/<code>errdefer</code>.)
+		</p>
+		<p>
+			<code>layer Quiet = { … }</code> is a <strong>composite</strong> — one name for a group of layers. <code>needs { … }</code> accepts composites directly and expands them recursively.
+		</p>
+		<p>
+			Naming: layers are <code>Service.Impl</code>, both UpperCamel.
+			<code>.Live</code> means production (real OS and network resources), <code>.Memory</code> means in-memory, and other suffixes name behaviour.
+			A package with one primary service may use a flat <code>Impl</code> — <code>blas.Ref</code>, <code>sql.sqlite.Memory</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Wrapping Layers: Middleware</h1>
+		<p>
+			A layer can <em>wrap</em> the service it implements:
+		</p>
+		<figure>
+			<pre><code>
+pub layer Greeter.Log: Greeter needs { Greeter } {
+    fn greet(name: str) -&gt; str {
+        let r = Greeter.greet(name)
+        dbg(r)
+    }
+    ..
+}
+			</code></pre>
+		</figure>
+		<p>
+			The trailing <code>..</code> delegates every operation you did not override to the outer <code>Greeter</code>.
+			(It never delegates <code>priv</code> operations.)
+		</p>
+		<p>
+			Then stack them in one <code>provide</code>:
+		</p>
+		<figure>
+			<pre><code>
+provide { Greeter.Plain, Greeter.Auth, Greeter.Log } { … }
+			</code></pre>
+		</figure>
+		<p>
+			Same-service wrapping layers chain <strong>left to right above the base</strong>, regardless of where the base sits in the list — so <code>Greeter.Log</code> ends up innermost, closest to the body.
+			No nested <code>provide</code> blocks required.
+		</p>
+		<p>
+			Inside one <code>provide</code>, the compiler topologically sorts dependencies between <em>distinct</em> services, so you can list them in any order, and drops stateful layers in reverse construction order.
+		</p>
+	</section>
+	<section>
+		<h1>Stateful Layers</h1>
+		<p>
+			A layer can hold state and clean it up:
+		</p>
+		<ul>
+			<li>Constructor parameters may be <code>view</code> or <code>move</code>. <strong><code>mut</code> is refused</strong> (<code>layer_captures_borrow</code>).</li>
+			<li>It may declare <code>fails { … }</code> for construction steps.</li>
+			<li>It may bind <code>let</code> steps, evaluated in order on the <code>provide</code> frame and dropped last-in-first-out.</li>
+			<li>It may register <code>defer</code> / <code>errdefer</code> cleanup — each a <strong>single direct, non-generic call</strong>, no blocks, no nested call arguments. <code>errdefer</code> cannot fail.</li>
+			<li>Layer operations may <strong>narrow or omit</strong> the service operation’s <code>fails</code> row, but never widen it.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>The Layers You Will Use In Tests</h1>
+		<figure>
+			<pre><code>
+std.sys.MemFs              // in-memory file system
+std.sim.SimFs              // simulated, with injectable faults
+std.sys.Fs.Empty           // nothing exists
+std.sys.Clock.Fixed        // always returns 0
+std.sys.Clock.Test         // controllable via Clock.TestControl
+std.sys.Env.Test           // controllable via Env.TestControl
+std.sys.Stdio.Capture      // read back what was written
+std.sys.Stdio.Null         // discard
+std.sys.Stdio.BrokenPipe   // fail like a closed pipe
+std.sys.Stdio.Full         // fail like a full disk
+std.sys.Random.Fixed       // deterministic
+std.tasks.Tasks.Deterministic
+std.tasks.SimClock         // virtual time
+std.sim.NetEnv             // in-memory sockets
+			</code></pre>
+		</figure>
+		<p>
+			<code>std.sim.SimFs</code> with <code>std.sim.Disk.faults(.{ eio_at: 2, space: 0 })</code> is the one to remember:
+			it lets you test the “the second write fails and the original file is intact” case, which is otherwise close to untestable.
+		</p>
+	</section>
+	<section>
+		<h1>Style Rules</h1>
+		<ul>
+			<li>
+				Write single-service layers <strong>bare</strong>: <code>provide { std.sys.Clock.Fixed }</code>.
+				Reserve <code>Service = Layer</code> for disambiguating in a multi-service list.
+				(<code>provide { std.sys.Clock = std.sys.Clock.Fixed }</code> is listed under “Avoid.”)
+			</li>
+			<li>
+				<code>provide { std.sys.Host }</code> gives you <em>everything</em>, charged lazily per member actually used — Fs, Clock, Process, Net, Unix, Dns, Poll, Signals, Env, Stdio, Tty, Random and TlsRoots.
+				It is <strong>roots-only</strong>. Prefer the narrowest services a function actually uses.
+			</li>
+			<li>
+				<code>main</code> leaves out of its <code>needs</code> row whatever it provides itself.
+			</li>
+			<li>
+				<code>needs</code> takes services and composite layers. Naming a concrete layer, a value or a function there is <code>effect_kind_mismatch</code>.
+			</li>
+		</ul>
+	</section>
+	<section>
+		<h1>Why This Is Better Than Dependency Injection</h1>
+		<p>
+			Three concrete reasons, worth being explicit about:
+		</p>
+		<ol>
+			<li>
+				<strong>It is in the signature.</strong>
+				You can read a function’s type and know every piece of the outside world it touches. No constructor to trace, no container to inspect, no annotation to find.
+			</li>
+			<li>
+				<strong>It costs nothing at runtime.</strong>
+				Resolved at compile time. No interface dispatch, no registry lookup, no reflection.
+			</li>
+			<li>
+				<strong>It is not optional.</strong>
+				You cannot sneak a <code>read_file</code> into a “pure” function, because the compiler will make you declare it, and then make every caller declare it.
+				The purity of your core logic is enforced rather than hoped for.
+			</li>
+		</ol>
+		<p>
+			The cost is real too: a <code>needs</code> row that propagates all the way up a call chain is annoying to add halfway through a project.
+			The cure is to notice it early — if a <code>needs</code> row is spreading everywhere, it usually means I/O is too deep in your call graph.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Remove <code>std.sys.Clock</code> from <code>save_note</code>’s <code>needs</code>. Read the error.</li>
+			<li>Remove <code>std.sys.Clock.Fixed</code> from the first test’s <code>provide</code>. Read <code>missing_provider</code>.</li>
+			<li>Write a helper function (not <code>main</code>, not a test) containing a <code>provide { std.sys.MemFs }</code>. Read <code>service_wiring</code>, then work out why that rule exists.</li>
+			<li>Swap <code>std.sys.MemFs</code> for <code>std.sys.Fs.Empty</code> in the <code>page_size</code> test. Which test still passes?</li>
+			<li>Write the <code>Greeter</code> service and two layers. Call <code>greet</code> from a test under each one.</li>
+			<li>Give <code>Greeter</code> a <code>default</code> layer and call it from a <code>main</code> with <em>no</em> <code>provide</code>.</li>
+			<li>Write a wrapping <code>Greeter.Log</code> layer with <code>..</code> and stack three layers in one <code>provide</code>. Confirm the order.</li>
+			<li>Use <code>std.sys.Stdio.Capture</code> to test a function that prints, asserting on <code>Stdio.Capture.stdout_text()?</code>.</li>
+			<li>Use <code>std.sim.SimFs</code> with <code>std.sim.Disk.faults(.{ eio_at: 2, space: 0 })</code> to test that a failed second write leaves the original file intact.</li>
+			<li>Put a concrete layer name in a <code>needs</code> row. Read <code>effect_kind_mismatch</code>.</li>
+			<li>Write a stateful layer with a <code>move</code> parameter and a <code>defer</code> cleanup step. Then try a <code>mut</code> parameter and read <code>layer_captures_borrow</code>.</li>
+			<li>Replace a narrow <code>provide</code> with <code>provide { std.sys.Host }</code> in a test. It works — then put it back, and write down why the narrow one is better.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this algebraic effects?</dt>
+			<dd>
+				<p>
+					It is the practical half of them. Blood declares effects in the type (as Koka does) and resolves handlers statically.
+					What it does <em>not</em> have is general continuation capture — you cannot write a handler that resumes an operation multiple times.
+					For the purpose this is aimed at — making I/O visible and swappable — that turns out not to matter.
+				</p>
+			</dd>
+			<dt>Why can’t a helper function call <code>provide</code>?</dt>
+			<dd>
+				<p>
+					Because <code>provide</code> hands out <em>authority</em>.
+					If any function could conjure a file system, the <code>needs</code> row would stop meaning anything, and a library you downloaded could quietly give itself disk access.
+					Roots wire; helpers declare. A top-level export with an empty <code>needs</code> row in a local FFI-enabled package can also wire, within its package ceiling.
+				</p>
+			</dd>
+			<dt>How does this interact with packages I download?</dt>
+			<dd>
+				<p>
+					Through <strong>capabilities</strong>. A <code>package.blood</code> can declare <code>caps: [.Fs, .Net]</code>, and <code>blood check</code> refuses a fetched package that reaches for something it was not granted.
+					Transitive dependencies need an explicit <code>Grant</code> with a <code>via</code> chain. (<a href="../exercise-26-next-steps/">Exercise 26</a>.)
+				</p>
+				<p>
+					Note the limit, which the security policy states plainly: <code>caps</code> does not block services a <em>caller</em> passes in, and <code>allow_ffi: true</code> is not a sandbox at all.
+				</p>
+			</dd>
+			<dt>Can a library ask for a service?</dt>
+			<dd>
+				<p>
+					Yes, and it should. Services are open interfaces — a library writes <code>needs { S }</code>, and any package can write a <code>layer</code> for <code>S</code>.
+					This is exactly how Blood handles cryptography: <code>http</code>, <code>grpc</code>, <code>pg</code>, <code>redis</code> and <code>jwt</code> all ask for <code>crypto.Crypto</code>, and <em>you</em> choose AWS-LC or nothing in <code>main</code>.
+				</p>
+			</dd>
+			<dt>What is <code>provide { std.sys.Host }</code> actually doing?</dt>
+			<dd>
+				<p>
+					Supplying the whole host surface, charging capabilities lazily per stateless member you actually use.
+					It does <strong>not</strong> cover <code>std.os.Libc</code> or <code>std.tasks.*</code> — those you ask for by name.
+				</p>
+			</dd>
+			<dt>Does <code>dbg()</code> need a service?</dt>
+			<dd>
+				<p>
+					No, deliberately — so you can drop it anywhere without changing a signature. It also needs no <code>.Stdio</code> capability.
+					That is also why it is <em>refused</em> in external dependencies.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-16-defer-and-errdefer/" rel="prev">← Exercise 16: <code>defer</code> and <code>errdefer</code></a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-18-files/" rel="next">Exercise 18: Files and the Outside World →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
