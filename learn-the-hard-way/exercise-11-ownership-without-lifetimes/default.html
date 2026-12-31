@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 11: Ownership Without Lifetimes — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="lifetimes" />
+<meta name="category" content="memory safety" />
+<meta name="category" content="origins" />
+<meta name="category" content="ownership" />
+<meta name="category" content="zero-rc" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 11</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 11: Ownership Without Lifetimes</h1>
+			<p>
+				origins instead of <code>'a</code>, and 24 bytes with no refcount in them
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Here is the comparison the project leads with, and it is a fair one:
+	</p>
+	<figure>
+		<pre><code>
+// Blood
+fn longer(x: str, y: str) -&gt; view str {
+    if x.len() &gt;= y.len() { x } else { y }
+}
+		</code></pre>
+	</figure>
+	<figure>
+		<pre><code>
+// Rust
+fn longer&lt;'a&gt;(x: &amp;'a str, y: &amp;'a str) -&gt; &amp;'a str {
+    if x.len() &gt;= y.len() { x } else { y }
+}
+		</code></pre>
+	</figure>
+	<p>
+		Same program. Blood does not make you name the lifetime, and the safety is the same:
+	</p>
+	<figure>
+		<pre><code>
+let name = "orbit"
+let best = longer(name, "sun")
+let _ = move name
+assert best.len() == 5
+		</code></pre>
+	</figure>
+	<figure>
+		<pre><code>
+error: cannot mutate or move `name` while view `best` borrows it
+		</code></pre>
+	</figure>
+	<section>
+		<h1>Origins</h1>
+		<p>
+			Blood’s word for “where this borrow came from” is an <strong>origin</strong>.
+		</p>
+		<p>
+			A <em>place</em> is a local, or a path into one (<code>rows[i].name</code>).
+			When you create a view, the checker records which places it could have come from, and it keeps that set up to date as the view is passed around and returned.
+			No annotation; the compiler does the bookkeeping.
+		</p>
+		<p>
+			Where it needs help, you can state a ceiling explicitly with a <code>from { … }</code> clause:
+		</p>
+		<figure>
+			<pre><code>
+fn pick(a: str, b: str) -&gt; view str from { a, b } { … }
+			</code></pre>
+		</figure>
+		<p>
+			The three words you will use constantly:
+		</p>
+		<dl>
+			<dt>Owner</dt>
+			<dd><p>Frees the storage. <code>.clone()</code> makes another one.</p></dd>
+			<dt>View</dt>
+			<dd><p>A read-only borrow. <code>view str</code>, <code>view T</code>, <code>[T]</code>, a slice <code>s[a..b]</code>. Does <em>not</em> keep storage alive.</p></dd>
+			<dt>Holder</dt>
+			<dd><p>Whatever is holding a view — a local, a <code>view T</code> field, a <code>Vec&lt;view T&gt;</code>, a return value. The loan ends at the holder’s last use.</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Zero-RC</h1>
+		<p>
+			On a 64-bit machine:
+		</p>
+		<ul>
+			<li><code>buf&lt;T&gt;</code> — what a <code>Vec</code> wraps — is <strong>24 bytes</strong>: <code>{ ptr, len, cap }</code>.</li>
+			<li><code>str</code> is <strong>24 bytes</strong>, storing up to <strong>23 bytes inline</strong> with no heap allocation.</li>
+			<li><code>Box&lt;T&gt;</code> is <strong>8 bytes</strong> (4 on 32-bit).</li>
+			<li><code>Map</code> holds five buffers plus a growth counter.</li>
+			<li>Recursive enum cells are <strong>headerless and uniquely owned</strong>, deep-copied on <code>.clone()</code>.</li>
+		</ul>
+		<p>
+			<strong>There is no hidden reference count and no copy-on-write anywhere in that list.</strong>
+			Heap storage has exactly one owner. A deep clone makes independent storage.
+		</p>
+		<p>
+			Atomic reference counting exists, but it is opt-in and visible: <code>Shared&lt;T&gt;</code>, <code>Channel&lt;T&gt;</code>/<code>Sink&lt;T&gt;</code>, and <code>std.sys.Waker</code>.
+			Those are the only places you pay for it.
+		</p>
+		<p>
+			Two consequences worth knowing:
+			static buffers (<code>cap == 0</code>) and borrowed text are never freed in place;
+			and <strong>a value is freed after its last use, not at the end of its block</strong>.
+			If C code is holding an address, that is not a “use” as far as Blood is concerned — keep the value alive deliberately with <code>defer keep(v)</code> and a <code>priv fn keep&lt;T&gt;(_v: T) {}</code>.
+		</p>
+	</section>
+	<section>
+		<h1>The Fourteen Rules</h1>
+		<p>
+			Blood’s ownership guide lists fourteen refusal rules. Here they are, in the language’s own order, with the diagnostic names you will actually see.
+		</p>
+		<ol>
+			<li>A call states its accesses. A direct position-0 <code>mut</code> argument evaluates first (so <code>v.push(v.len())</code> works); the rest reserve their places. (<code>call_aliases</code>, <code>aliased_call_arguments</code>)</li>
+			<li><code>move s</code> is gone until reassigned. (<code>use_after_move</code>) A field can move out alone; refill it before using the whole struct.</li>
+			<li>A loan ends at the holder’s <strong>last use</strong> — not at the end of the block.</li>
+			<li>A live view blocks writes to its place. Sibling fields stay writable. (<code>live_view</code>)</li>
+			<li>A <code>mut</code> call conflicts only with the places the callee actually changes.</li>
+			<li><code>rows[i].n = …</code> writes in place; <code>let r = rows[i]</code> creates a view. (<code>live_view</code>)</li>
+			<li>A <code>mut</code> place must be empty between statements and full at exit. (<code>mut_place_empty</code>)</li>
+			<li>You copy out of an element, never move out of it. (<code>move_from_index</code>) Plain bits move.</li>
+			<li>A returned view carries its sources’ origins; <code>from { a, b }</code> sets the ceiling. Locals cannot escape. (<code>view_escapes</code>)</li>
+			<li>An arena slice is confined to its <code>provide { std.mem.Arena }</code> block. (<code>region_escape_return</code>)</li>
+			<li>A <code>view T</code> field keeps its lender alive through the holder’s move or clone.</li>
+			<li><code>Vec&lt;view str&gt;</code> is accepted (see <code>std.text.split_views</code>). <code>Vec&lt;str&gt;</code> never views.</li>
+			<li>A capturing closure goes straight into a call. Only non-capturing functions and closures can be <em>stored</em>, as <code>fn(T) -&gt; R</code>. (<code>second_class_closure</code>)</li>
+			<li>A view cannot outlive its lender’s block.</li>
+		</ol>
+		<p>
+			Rules 3 and 4 together are the ones people trip over.
+			A view does not lock its lender for a whole scope — only until the view’s last use.
+			So moving a line of code can make an error disappear, which feels like magic until you internalise rule 3.
+		</p>
+	</section>
+	<section>
+		<h1>Try It</h1>
+		<figure>
+			<pre><code>
+namespace own
+
+pub struct Row { n: u64, name: str }
+
+pub fn longer(x: str, y: str) -&gt; view str {
+    if x.len() &gt;= y.len() { x } else { y }
+}
+
+pub fn widest(rows: Vec&lt;Row&gt;) -&gt; view str {
+    let best: view str = ""
+    for r in rows {
+        best = longer(best, r.name)
+    }
+    best
+}
+
+test "views don't copy" {
+    let a = "orbit"
+    let b = "sun"
+    assert longer(a, b) == "orbit"
+}
+
+test "a view into a vec" {
+    let rows: Vec&lt;Row&gt; = [
+        Row { n: 1, name: "ada" },
+        Row { n: 2, name: "grace" },
+    ]
+    assert widest(rows) == "grace"
+}
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Reproduce the headline error. Take a view of a local, then <code>move</code> the local, then use the view. Read the message.</li>
+			<li>Now <strong>move the last use of the view above the move</strong> and watch the error vanish. That is rule 3.</li>
+			<li>Take a view of <code>row.name</code>, then write to <code>row.n</code>. Does it work? That is rule 4’s “sibling fields stay writable.”</li>
+			<li>Now write to <code>row.name</code> while the view is live. Read <code>live_view</code>.</li>
+			<li>Write a function that returns a view of a <em>local</em> it created. Read <code>view_escapes</code>.</li>
+			<li>Write <code>let r = rows[i]</code> and then <code>rows.push(…)</code>. Read the error. Then switch to <code>rows[i].n</code> directly and see the difference.</li>
+			<li>Build a <code>Vec&lt;view str&gt;</code> with <code>std.text.split_views</code>, then drop the source string, then use the vector. Read what you get.</li>
+			<li>Try to store a capturing closure in a struct field typed <code>fn(u64) -&gt; u64</code>. Read <code>second_class_closure</code>. Then make the closure non-capturing.</li>
+			<li>Use <code>provide { std.mem.Arena } { … }</code> with <code>std.slice.new</code> inside, and try to return the slice. Read <code>region_escape_return</code>.</li>
+			<li>Check the 23-byte boundary: make two <code>str</code>s, one 23 bytes and one 24, and compare allocation counts with <code>blood profile --alloc</code>.</li>
+			<li>Write a <code>view T</code> field in a struct, move the struct, and confirm the lender is still kept alive (rule 11).</li>
+			<li>Read <code>blood guide ownership</code> and <code>docs/features/ownership-spec.md</code> in the repository. The spec has one checked example per rule.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this actually sound?</dt>
+			<dd>
+				<p>
+					<strong>Not yet, and the project says so.</strong>
+					<code>SECURITY.md</code>: “the ownership checker is early pre-alpha and still accepts some unsafe programs.”
+				</p>
+				<p>
+					In the first week of public life Blood published <strong>five high-severity advisories</strong> for use-after-free in code the checker accepted — and every one of them was about <em>views and origins</em>, which is exactly this mechanism.
+					They were fixed in 0.0.24. (See <a href="../../history/first-advisories/">The First Security Advisories</a>.)
+				</p>
+				<p>
+					That is a normal thing for a two-month-old checker. It is also a reason not to ship this yet.
+				</p>
+			</dd>
+			<dt>Where did lifetimes actually go?</dt>
+			<dd>
+				<p>
+					Into inference. Rust makes you name a lifetime when the compiler cannot work out which input a returned reference came from.
+					Blood tracks the origin set itself and, where it genuinely cannot, asks you for a <code>from { … }</code> ceiling instead of a named parameter.
+					The expressiveness trade-off is real but narrower than it sounds — most Rust lifetime annotations are mechanical.
+				</p>
+			</dd>
+			<dt>So Blood has no <code>Rc</code> or <code>Arc</code>?</dt>
+			<dd>
+				<p>
+					It has <code>Shared&lt;T&gt;</code>, which is atomic reference counting, and it is <strong><code>linear</code></strong> — you must release it exactly once.
+					The ordinary data types have no refcount at all. (<a href="../exercise-25-linear-types/">Exercise 25</a>.)
+				</p>
+			</dd>
+			<dt>Why can a view not keep storage alive?</dt>
+			<dd>
+				<p>
+					Because keeping it alive would require a refcount, and the whole model is built on not having one.
+					A view is a pointer plus a compile-time claim about where it points. If the claim is checked, the pointer is safe. If it is not checked correctly — see the advisories above.
+				</p>
+			</dd>
+			<dt>How do I debug an ownership error I do not understand?</dt>
+			<dd>
+				<p>
+					Three things, in order.
+					Fix the <em>first</em> fault only — <code>callee_facts</code> cascades, so later errors are often consequences.
+					Shrink to the smallest example that still fails and run <code>blood check</code> on it alone.
+					Search the diagnostic name in <code>skills/blood/references/errors.md</code>, which lists them with fixes.
+				</p>
+			</dd>
+			<dt>Does <code>.clone()</code> on a view clone the data?</dt>
+			<dd>
+				<p>
+					No — <code>.clone()</code> on a view <em>keeps the view</em>. To get an owner from what a view shows, use <code>.to_owned()</code> (or <code>.to_vec()</code> for a slice). This catches people.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-10-mut-and-move/" rel="prev">← Exercise 10: <code>mut</code> and <code>move</code></a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-12-views-and-slices/" rel="next">Exercise 12: Views and Slices →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
