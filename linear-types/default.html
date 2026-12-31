@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Linear Types in the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="affine-types" />
+<meta name="category" content="blood" />
+<meta name="category" content="linear-types" />
+<meta name="category" content="programming-language" />
+<meta name="category" content="resource-management" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Linear Types</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Linear Types in Blood</h1>
+			<p>
+				values the compiler will not let you forget about
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Most values in <a href="../">Blood</a> are <strong>affine</strong>: you may use them once, or not at all.
+		Dropping one on the floor is fine — the compiler cleans up.
+	</p>
+	<p>
+		A <strong>linear</strong> value is different. It must be consumed <em>exactly</em> once.
+		Not zero times. Forget it and you get <code>linear_not_consumed</code> and your program does not compile.
+	</p>
+	<figure>
+		<table>
+			<thead>
+				<tr><th>Mode</th><th>Uses allowed</th><th>Declared by</th></tr>
+			</thead>
+			<tbody>
+				<tr><td>Copy</td><td>any number</td><td><code>@derive(Copy)</code></td></tr>
+				<tr><td>Affine</td><td>at most one</td><td><em>the default</em></td></tr>
+				<tr><td>Linear</td><td>exactly one</td><td><code>linear struct</code>, <code>linear enum</code></td></tr>
+			</tbody>
+		</table>
+	</figure>
+	<p>
+		This is the part of Blood’s type system that <strong>Rust does not have</strong>.
+		Rust’s <code>Drop</code> runs cleanup for you but cannot force you to call a specific function; it cannot make “you must <code>commit</code> or <code>rollback</code> this transaction” a compile error.
+		Linear types can.
+	</p>
+	<section>
+		<h1>What Is Linear In The Standard Library</h1>
+		<p>
+			You will meet these before you ever declare your own:
+		</p>
+		<dl>
+			<dt><code>std.os.Fd</code>, <code>std.os.DirFd</code></dt>
+			<dd>
+				File descriptors. You cannot leak one by accident, and you cannot close one twice.
+			</dd>
+			<dt><code>std.sync.Shared&lt;T&gt;</code></dt>
+			<dd>
+				Reference-counted sharing, made explicit.
+				<code>new</code> / <code>release</code>, <code>new_mutex</code> / <code>release_mutex</code>, and <code>release_with(move x) { move v =&gt; ... }</code> for consuming the payload on the last release.
+				Inside a <code>fork { ... }</code> you hand a clone over with <code>x.share()</code>.
+			</dd>
+			<dt><code>Channel&lt;T&gt;</code>, <code>Sink&lt;T&gt;</code></dt>
+			<dd>
+				Both ends must be accounted for.
+			</dd>
+			<dt><code>Task&lt;T, E&gt;</code></dt>
+			<dd>
+				A forked task. You must await it, cancel it, or hand it onward — the compiler will not let a task be dropped unobserved.
+			</dd>
+			<dt><code>kv.KvDb</code></dt>
+			<dd>
+				A database handle.
+			</dd>
+			<dt><code>std.r#test.TempDir</code></dt>
+			<dd>
+				<code>close(move t)</code> removes it, <code>keep(move t) -&gt; str</code> deliberately does not.
+				One or the other; the compiler insists.
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Working With Them</h1>
+		<p>
+			Linear values flow through <code>move</code>, and <code>defer</code> is how you discharge the obligation on every exit path:
+		</p>
+		<figure>
+			<pre><code>fn write_line(path: str, line: str) -&gt; () needs { std.sys.Fs } fails { std.sys.IoError } {
+	let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+	defer std.sys.Fs.close_quiet(move fd)
+	std.sys.Fs.write_all(fd, line)?
+}</code></pre>
+		</figure>
+		<p>
+			The <code>defer</code> consumes <code>fd</code>, so every path out of the function — fallthrough, the <code>?</code> on the last line, a <code>return</code> — closes it exactly once.
+			<code>defer</code> and <code>errdefer</code> unwind in reverse on structured exits.
+		</p>
+		<p>
+			<strong>One trap worth printing out.</strong>
+			If cleanup can itself fail, handle that failure locally <em>before</em> returning a linear value.
+			Otherwise the transfer is cancelled and you get <code>linear_not_consumed</code>.
+		</p>
+	</section>
+	<section>
+		<h1><code>Option&lt;linear T&gt;</code></h1>
+		<p>
+			Putting a linear value in an <code>Option</code> is where the rules get finicky, so they are worth stating exactly:
+		</p>
+		<ul>
+			<li>
+				<code>if x is .Some(v)</code> on a <strong>named local</strong> <em>borrows</em>.
+				Write <code>if move x is .Some(v)</code> to consume it.
+			</li>
+			<li>
+				On a <strong>fresh temporary</strong>, <code>if expr is .Some(v)</code> and <code>while expr is .Some(v)</code> move, when the unmatched variants carry no linear obligation.
+			</li>
+			<li>
+				<code>let .Some(v) = x else { return }</code> consumes an owned local.
+			</li>
+			<li>
+				Nested linear payloads — <code>Option&lt;Option&lt;Fd&gt;&gt;</code> — still need <code>match move x</code>.
+			</li>
+		</ul>
+		<p>
+			If that sounds like a lot of cases to keep straight, it is. This is the sharpest corner in the language.
+		</p>
+	</section>
+	<section>
+		<h1>Linear Values In Generic Code</h1>
+		<p>
+			A plain type parameter <code>&lt;T&gt;</code> on a <code>fn</code>, <code>impl</code> or <code>trait</code> implicitly requires <code>Discard</code> — which linear types do not satisfy.
+			Pass one anyway and you get <code>type_argument</code>.
+		</p>
+		<p>
+			To write a function that accepts linear values, opt out:
+		</p>
+		<figure>
+			<pre><code>fn pass&lt;T: ?Discard&gt;(move x: T) -&gt; T { x }</code></pre>
+		</figure>
+		<p>
+			The body must then consume or return the <code>T</code>, or <code>linear_not_consumed</code> again.
+			Hand-written generic <code>impl</code>s need <code>impl&lt;T: ?Discard&gt;</code> to match.
+		</p>
+		<p>
+			Note the asymmetry: data headers — <code>struct</code>, <code>enum</code>, <code>type</code> — carry <em>no</em> implicit <code>Discard</code>, so a plain <code>&lt;T&gt;</code> there already allows linear arguments, and writing <code>?Discard</code> on one fails with <code>type_argument</code>.
+			Functions opt out; data types opt <em>in</em> with <code>&lt;T: Discard&gt;</code>.
+		</p>
+		<p>
+			Failure types in a <code>fails { E }</code> row must satisfy <code>Discard</code>, so an error type can never be linear.
+		</p>
+	</section>
+	<section>
+		<h1>Containers and Swaps</h1>
+		<p>
+			Ordinary <code>Vec</code> operations assume you may discard elements, so linear elements get their own:
+		</p>
+		<ul>
+			<li><code>Vec.new_linear&lt;T&gt;()</code>, <code>push_linear</code>, <code>pop_linear</code></li>
+			<li><code>Vec.drain_with(move v) { move x =&gt; ... }</code> — consumes the vector and every element</li>
+		</ul>
+		<p>
+			To get a linear value <em>out</em> of a place without leaving a hole, use the swap helpers:
+		</p>
+		<ul>
+			<li><code>std.mem.take(mut x)</code></li>
+			<li><code>std.mem.replace(mut x, move v)</code></li>
+			<li><code>Vec.take</code>, <code>Vec.replace</code></li>
+		</ul>
+	</section>
+	<section>
+		<h1>Linear Types Are Sealed</h1>
+		<p>
+			This one surprises people, because it has nothing to do with linearity as a type-theory idea.
+		</p>
+		<p>
+			Construction, variant calls and destructuring patterns for a <code>linear struct</code> or <code>linear enum</code> are <strong>sealed whole — even when every field is public</strong>.
+			Only code in the same package, in the exact same stored namespace, and on the same trusted-realm side may construct or destructure one.
+			Everyone else gets <code>privacy_violation</code>.
+		</p>
+		<p>
+			So if you ship a linear type in a library, you must also ship public constructors and public consuming functions.
+			Callers cannot build or take apart your <code>linear struct</code> themselves.
+		</p>
+		<p>
+			The reasoning is sound — an obligation you can forge or silently dismantle is not an obligation — but it does mean a linear type is an API design commitment, not a keyword you sprinkle on.
+		</p>
+	</section>
+	<section>
+		<h1>Where This Pays</h1>
+		<p>
+			Linear types are the mechanism behind several of Blood’s nicer guarantees: file descriptors that cannot leak, a <code>Shared&lt;T&gt;</code> whose last release you cannot miss, and <a href="../">structured concurrency</a> in which a forked <code>Task</code> cannot be abandoned.
+		</p>
+		<p>
+			They are also the feature with the steepest learning curve in the language, and the one most likely to make the checker refuse a program you are sure is correct.
+			The <code>Option&lt;linear T&gt;</code> rules above are not memorable on first reading, and the sealing rules interact with packages and namespaces in ways the error message does not always make obvious.
+		</p>
+		<p>
+			Treat them as a tool for resources and protocols, not a default.
+			Blood’s own standard library does — the linear list is short, and everything else is affine.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/ownership.md</code>, §“Linear types”.</li>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/references/language.md</code>, §“Values and ownership (Zero-RC)”.</li>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/effects.md</code> (<code>defer</code> / <code>errdefer</code> interaction), <code>docs/guide/testing.md</code> (<code>TempDir</code>).</li>
+			<li>In the compiler itself: <code>blood guide ownership</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood</a> (the guide)</li>
+			<li><a href="../ownership/">Ownership and Memory in Blood</a></li>
+			<li><a href="../effects/">Typed Effects in Blood</a></li>
+			<li><a href="../learn-the-hard-way/exercise-25-linear-types/">Exercise 25: Linear Types</a></li>
+			<li><a href="../learn-the-hard-way/exercise-23-structured-concurrency/">Exercise 23: Structured Concurrency</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../author.html"></include>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
