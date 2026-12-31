@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Compile-Time Code Generation in the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="code-generation" />
+<meta name="category" content="derive" />
+<meta name="category" content="macros" />
+<meta name="category" content="metaprogramming" />
+<meta name="category" content="programming-language" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Derive</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Compile-Time Code Generation in Blood</h1>
+			<p>
+				<code>@derive</code>, and the small virtual machine that runs inside the compiler
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<a href="../">Blood</a> has no macro system in the Lisp or Rust sense.
+		What it has instead is <code>@derive</code> — an attribute that asks the compiler to write an implementation from the shape of your type.
+	</p>
+	<p>
+		The project’s own etiquette rule explains the intent: <q>State a fact once: derive it or use one <code>const</code> table before writing a switch twice.</q>
+		A hand-written match over an enum drifts when the enum changes. A derived one cannot.
+	</p>
+	<section>
+		<h1>The Machine Underneath</h1>
+		<p>
+			Derive expansion is not a text substitution.
+			It runs on the <strong>BIR VM</strong> — a bytecode interpreter inside the compiler, which also evaluates <code>const</code> initializers.
+		</p>
+		<p>
+			That is the same VM the test runner uses for tapes and replay, which is why <code>--engine vm</code> is the default for anything involving <a href="../verification/">draws and shrinking</a>.
+			One interpreter, three jobs: constants, derives, and deterministic test execution.
+		</p>
+	</section>
+	<section>
+		<h1>What You Can Derive</h1>
+		<p>
+			The commonest ones are the structural and formatting traits:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Derive</th><th>Gives you</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>Copy</code></td><td>bitwise copying — the structural ownership marker</td></tr>
+					<tr><td><code>Eq</code></td><td><code>==</code> and <code>!=</code></td></tr>
+					<tr><td><code>Ord</code></td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td></tr>
+					<tr><td><code>Hash</code></td><td>use as a <code>Map</code> key</td></tr>
+					<tr><td><code>Show</code></td><td>interpolation into <code>"$x"</code></td></tr>
+					<tr><td><code>Default</code></td><td>a zero value</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			<code>Eq</code> and <code>Ord</code> are the <em>only</em> operator traits.
+			Arithmetic, bitwise, logical and unary operators are non-overloadable built-ins, and there is no <code>as</code> cast — you write <code>x.to_u64()</code>.
+			A <code>@derive(Eq, Ord)</code> enum compares tags first.
+		</p>
+		<p>
+			Then there are the ones that generate real machinery:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Derive</th><th>Generates</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>std.Json</code></td><td>JSON encoding and decoding</td></tr>
+					<tr><td><code>bind.Pack</code></td><td>binary serialization</td></tr>
+					<tr><td><code>cli.Command</code></td><td>an argument parser with usage text</td></tr>
+					<tr><td><code>http.Api</code></td><td>HTTP client and server bindings</td></tr>
+					<tr><td><code>sql.Row</code></td><td>row mapping for the SQL packages</td></tr>
+					<tr><td><code>std.SoA</code></td><td>a struct-of-arrays container</td></tr>
+					<tr><td><code>std.Draw</code></td><td>tape draws, for property testing</td></tr>
+					<tr><td><code>abi.C</code></td><td>C FFI declarations and headers</td></tr>
+					<tr><td><code>abi.Metal</code></td><td>Metal shader bindings</td></tr>
+				</tbody>
+			</table>
+		</figure>
+	</section>
+	<section>
+		<h1>A Real One</h1>
+		<p>
+			This is a complete command-line program, from the project’s own examples:
+		</p>
+		<figure>
+			<pre><code>@derive(cli.Command)
+pub struct Greet {
+	@cli.Command(short: "n", help: "How many times to greet", default: "1")
+	count: u64,
+	@cli.Command(positional: true, help: "Who to greet")
+	names: Vec&lt;str&gt;,
+}
+
+pub fn main() -&gt; u8 needs { std.sys.Env, std.sys.Stdio } {
+	try {
+		let g = cli.parse&lt;Greet&gt;(std.os.args())?
+		greet(g)?
+		0
+	} catch {
+		std.sys.IoError { .. } =&gt; 1,
+		u =&gt; cli.report(u),
+	}
+}</code></pre>
+		</figure>
+		<p>
+			The struct <em>is</em> the specification.
+			Flags, short names, defaults, positionals, help text and usage reporting all come from the declaration, and <code>cli.report</code> turns a parse failure into an exit code.
+		</p>
+	</section>
+	<section>
+		<h1><code>std.SoA</code>, The Interesting One</h1>
+		<p>
+			<code>@derive(std.SoA)</code> takes a struct and emits a struct-of-arrays container — the data layout transformation you would otherwise do by hand for cache reasons, and then maintain by hand forever.
+		</p>
+		<p>
+			It generates <code>{T}.SoA</code> with private <code>std.Vec&lt;F&gt;</code> columns sealed to <code>T</code>’s home namespace, plus <code>{T}.SoA.View</code> (via <code>view_of</code> / <code>view_of_mut</code>), <code>{T}.SoA.Ref</code> (via <code>get_view</code>), <code>{T}.SoA.Iter</code>, and the expected operations: <code>push(move v)</code>, <code>pop()</code>, <code>swap_remove(i)</code>, <code>set(i, move v)</code>, <code>new</code>, <code>with_capacity</code>, <code>len</code>, <code>is_empty</code>, <code>reserve</code>, <code>clear</code>, <code>truncate</code>, and <code>Default</code>.
+		</p>
+		<p>
+			Note that the generated columns respect <a href="../ownership/">the ownership rules</a> — <code>push</code> takes <code>move</code>, <code>get_view</code> borrows.
+			Derived code is not exempt.
+		</p>
+	</section>
+	<section>
+		<h1>What You May <em>Not</em> Derive</h1>
+		<p>
+			This trips up newcomers, so it is worth stating directly.
+		</p>
+		<p>
+			<strong><code>Clone</code> is not derivable.</strong>
+			Putting it in <code>@derive(...)</code> is refused at resolve time with <code>derive_attr</code>, and writing <code>impl std.Clone</code> by hand is refused with <code>unsupported_type</code>.
+		</p>
+		<p>
+			<code>.clone()</code> is built in, and cloneability is decided <em>structurally</em>: a non-linear, non-<code>@interior_mut</code> type is <code>Clone</code> when its fields are.
+			<a href="../linear-types/">Linear types</a> and <code>@interior_mut</code> types are not, and neither is anything owning one through a field or element.
+			Views and slices are the exception — cloning a view copies the reference without requiring <code>Clone</code> of the referent, so <code>[std.cell.Cell&lt;u64&gt;]</code> is <code>Clone</code> while a <code>mut</code> reference is not.
+		</p>
+		<p>
+			The same applies to the other structural marker traits — <code>std.Copy</code>, <code>std.Discard</code>, <code>std.Storable</code>, <code>std.Portable</code>, <code>std.Shareable</code>.
+			All are decided from the type’s parts, and explicit <code>impl</code> blocks for them are refused.
+		</p>
+		<p>
+			The principle: <strong>properties that must be true of the whole type are computed, not asserted.</strong>
+			You cannot lie to the compiler about whether your type is safely copyable, because you are not allowed to make the claim in the first place.
+		</p>
+	</section>
+	<section>
+		<h1>The Trade</h1>
+		<p>
+			Against Rust’s procedural macros, <code>@derive</code> is narrower on purpose.
+			You cannot write your own in application code the way you can publish a <code>proc-macro</code> crate; the catalogue is what the compiler and the first-party packages provide.
+			That buys predictability — there is no arbitrary compile-time code from a dependency running on your machine — and it costs extensibility.
+		</p>
+		<p>
+			Whether that is the right trade depends on whether the shipped catalogue covers what you need.
+			For JSON, CLIs, HTTP, SQL, binary packing, C FFI and property-test draws, it does.
+			For a domain-specific derive of your own, it does not, and the answer today is to write the code.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/references/language.md</code>, §“Derives, traits, patterns” and §“Live today”.</li>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/examples/cli/main.blood</code> (the <code>Greet</code> example above).</li>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/ffi.md</code> (<code>abi.C</code>), <code>pkg/</code> (the deriving packages).</li>
+			<li>In the compiler itself: <code>blood guide language</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood</a> (the guide)</li>
+			<li><a href="../ownership/">Ownership and Memory in Blood</a></li>
+			<li><a href="../verification/">Testing and Verification in Blood</a></li>
+			<li><a href="../packages/">Packages and Capabilities in Blood</a></li>
+			<li><a href="../learn-the-hard-way/exercise-20-derives/">Exercise 20: Derives</a></li>
+			<li><a href="../learn-the-hard-way/exercise-19-command-line-programs/">Exercise 19: Command-Line Programs</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../author.html"></include>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
