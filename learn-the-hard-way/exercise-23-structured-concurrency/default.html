@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 23: Structured Concurrency — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="concurrency" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="parallelism" />
+<meta name="category" content="structured concurrency" />
+<meta name="category" content="tasks" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 23</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 23: Structured Concurrency</h1>
+			<p>
+				a scope that waits for everything, including the cleanup after cancellation
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace conc
+
+test "the faster replica responds first" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let source = race {
+            { std.tasks.sleep(std.time.millis(40))?; "primary" },
+            { std.tasks.sleep(std.time.millis(10))?; "replica" },
+        }
+        assert source == "replica"
+    }
+}
+
+test "all must succeed" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let (a, b) = all {
+            { std.tasks.sleep(std.time.millis(10))?; 1u64 },
+            { std.tasks.sleep(std.time.millis(20))?; 2u64 },
+        }
+        assert a + b == 3
+    }
+}
+
+test "a scope joins its forks" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let total = scope {
+            let x = fork { 1u64 }
+            let y = fork { 2u64 }
+            x.join_ok() + y.join_ok()
+        }
+        assert total == 3
+    }
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Rule</h1>
+		<p>
+			<strong>A <code>scope</code> waits for every task it started before it returns.</strong>
+		</p>
+		<p>
+			Including tasks that were cancelled — it waits for their <em>cleanup</em> too.
+			There is no way for a task to outlive the block that created it, and therefore no orphaned work, no leaked goroutine, no task still writing to a buffer you have already freed.
+		</p>
+		<p>
+			Task code needs <code>std.tasks.Tasks</code>, and you provide a layer at the root:
+		</p>
+		<dl>
+			<dt><code>std.tasks.PoolTasks</code></dt>
+			<dd><p>Real OS threads. Workers get 8 MiB stacks. On <code>wasm32</code> it runs inline with <code>width() == 1</code>.</p></dd>
+			<dt><code>std.tasks.Tasks.Deterministic</code></dt>
+			<dd><p>Deterministic. Under <code>blood test --engine vm</code> it runs on fibers in <em>virtual time</em>.</p></dd>
+		</dl>
+		<p>
+			A <code>main</code> omits <code>Tasks</code> from its <code>needs</code> row when it provides it.
+		</p>
+	</section>
+	<section>
+		<h1>The Combinators</h1>
+		<dl>
+			<dt><code>scope { … }</code></dt>
+			<dd>
+				<p>
+					Joins on exit. <code>scope(max_concurrency = N)</code> limits how many run at once — <code>N</code> must be an integer literal.
+				</p>
+			</dd>
+			<dt><code>fork { expr }</code></dt>
+			<dd>
+				<p>
+					Starts a task, giving you a <strong><code>linear</code></strong> <code>Task&lt;T, E&gt;</code>:
+					<code>Task.join(move t) -&gt; Result&lt;T, E&gt;</code>, <code>Task.join_ok(move t) -&gt; T</code> (infallible), <code>Task.cancel(move t)</code>, and <code>Task.is_finished(t) -&gt; bool</code> (non-blocking).
+				</p>
+			</dd>
+			<dt><code>all { a(), b() }</code></dt>
+			<dd><p>All must succeed. A failure cancels and joins the siblings, then propagates.</p></dd>
+			<dt><code>race { … }</code></dt>
+			<dd><p>First <em>result</em> wins — including an error. Cancels and joins the rest.</p></dd>
+			<dt><code>race_ok { … }</code></dt>
+			<dd><p>First <em>success</em> wins; if everything fails, you get the first error.</p></dd>
+			<dt><code>with_timeout(d) { … }</code></dt>
+			<dd><p>Cancels, joins, and fails with <code>std.tasks.Timeout</code>. A non-positive <code>d</code> fails immediately.</p></dd>
+		</dl>
+		<p>
+			A note on <code>Task.is_finished</code>: it returns <code>false</code> for a task that <em>trapped</em>.
+			Do not spin on it.
+		</p>
+	</section>
+	<section>
+		<h1>Cancellation</h1>
+		<figure>
+			<pre><code>
+scope_token() -&gt; CancelToken     // is_cancelled(), cancel()
+CancelSource                     // new, token, share, cancel, close
+			</code></pre>
+		</figure>
+		<p>
+			Cancelling wakes: <code>sleep</code>, <code>CancelToken.wait</code>, <code>WaitFlag.wait_cancel</code>, <code>Channel.recv</code>/<code>send</code>, and <code>wait_any</code> (though not on VM fibers).
+			Peer waits in <code>std.sys.Net</code> and <code>std.sys.Unix</code> also stop — <em>outside</em> <code>defer</code>/<code>errdefer</code> — failing with <code>std.sys.IoError</code> carrying <code>kind: .Other { code: std.os.ECANCELED }</code>.
+		</p>
+		<p>
+			<strong>Not woken:</strong> <code>Semaphore.acquire</code>, <code>Latch.wait</code> (use the <code>_timeout</code> variants), and <code>Barrier.wait</code> (which has no timeout).
+			If you block on one of those, cancellation will not reach you. That is worth knowing before you need it.
+		</p>
+	</section>
+	<section>
+		<h1>Parallel CPU Work</h1>
+		<figure>
+			<pre><code>
+std.tasks.Tasks.width()                              // parallelism available
+std.tasks.par_map(items, f) -&gt; Vec&lt;U&gt;                // order preserved
+std.tasks.par_for(items, f)                          // visits all, even if cancelled
+std.tasks.par_map_dynamic(items, chunk_len, f)       // work-stealing
+std.tasks.par_for_chunks_mut(items, chunk_len, f)    // disjoint mut slices
+std.tasks.for_n_bounded(...)  for_n_unordered(...)   // max 64 workers
+			</code></pre>
+		</figure>
+		<p>
+			<code>par_for_chunks_mut</code> hands each worker a <code>(chunk_index, disjoint mut slice)</code> — the compiler’s way of letting several threads write into one buffer safely.
+			<code>chunk_len == 0</code> traps.
+		</p>
+		<p>
+			The constraint that matters: <strong>workers only reach <code>shareable</code> services and state</strong> — <code>Mutex</code>, <code>Atomic</code>, and services declared shareable (including a <code>shareable extern service</code> for thread-safe C).
+			Channels, locks and most <code>std.sys</code> I/O lend the slot while threads remain. Most of <code>std.os</code>, <code>Bytes.read_from_fd</code> and raw C calls do not.
+		</p>
+	</section>
+	<section>
+		<h1>Sharing State</h1>
+		<dl>
+			<dt><code>std.sync.Atomic&lt;T&gt;</code></dt>
+			<dd>
+				<p>
+					Inline, for <code>Portable + Shareable</code> integers and booleans.
+					<code>Atomic.new(move v)</code>, <code>a.load(o)</code>, <code>a.store(v, o)</code>, <code>a.fetch_add(v, o)</code>,
+					<code>a.compare_exchange(expected, desired, ok, fail) -&gt; (T, bool)</code>,
+					with <code>std.sync.Ordering.{Relaxed, Acquire, Release, AcqRel, SeqCst}</code>.
+				</p>
+			</dd>
+			<dt><code>std.sync.Mutex&lt;T&gt;</code></dt>
+			<dd>
+				<p>
+					Inline, <strong>linear</strong>, zero-heap. <code>m.with { mut v =&gt; … }</code>.
+					Re-entering it traps; poisoning traps. A failure inside unlocks.
+				</p>
+			</dd>
+			<dt><code>std.sync.Shared&lt;T&gt;</code></dt>
+			<dd>
+				<p>
+					<strong>Linear</strong>, atomic reference counted — the one place Blood does refcounting.
+					<code>new</code>, <code>share()</code> (call it <em>inside</em> <code>fork { … }</code>), <code>with(f)</code>, <code>new_mutex</code>, <code>with_mutex</code>, <code>try_with_mutex</code>, and a <code>release*</code> you must call.
+				</p>
+			</dd>
+			<dt><code>std.sync.Channel&lt;T&gt;</code></dt>
+			<dd>
+				<p>
+					<strong>Linear</strong> MPMC FIFO. <code>Channel.new(cap)</code> with <code>0</code> meaning unbounded.
+					<code>try_send</code>/<code>try_recv</code> are non-blocking; <code>send</code>/<code>recv</code> block.
+					Close inputs before joining, and bounded outputs before joining blocked senders.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			Notice how much of that is <code>linear</code>. That is <a href="../exercise-25-linear-types/">Exercise 25</a>, and it is not optional here — the compiler will not let you leak a channel or a shared handle.
+		</p>
+	</section>
+	<section>
+		<h1>Deterministic Tests Of Concurrent Code</h1>
+		<p>
+			This is the part worth the whole exercise.
+		</p>
+		<figure>
+			<pre><code>
+blood test --engine vm
+			</code></pre>
+		</figure>
+		<p>
+			Under the VM engine with <code>std.tasks.Tasks.Deterministic</code>, tasks run on fibers, <code>std.tasks.sleep</code> waits in <strong>virtual time</strong>, and <code>std.tasks.SimClock</code> moves <code>std.sys.Clock</code> along with it.
+		</p>
+		<p>
+			So the <code>race</code> test at the top of this page is <em>deterministic</em>. It does not actually wait 10 milliseconds. It cannot flake.
+		</p>
+		<p>
+			Two caveats, which the guide is careful about:
+		</p>
+		<ul>
+			<li>
+				Run <em>natively</em>, deterministic forks run inline — so the first <code>race</code> arm can beat a shorter sleep, <code>SimClock</code> stays at zero and skips sleeps, and <code>sleep</code> can really block.
+			</li>
+			<li>
+				Using real services or <code>PoolTasks</code> forks makes a test native, and <code>--engine vm</code> will then <em>refuse</em> it.
+			</li>
+		</ul>
+		<p>
+			On WebAssembly, tasks run in turn. A <code>Channel.recv</code> that needs a later task will never return — even inside <code>with_timeout</code>. Use <code>recv_timeout</code>, which gives you <code>Timeout</code> immediately.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test --engine vm
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Run the three tests with <code>--engine vm</code>, then without. Note which still behave the way you expected.</li>
+			<li>Change the <code>race</code> sleeps so the first arm is shorter. Confirm the result flips.</li>
+			<li>Make one arm of <code>all</code> fail. Confirm the other is cancelled <em>and joined</em> before the failure propagates.</li>
+			<li>Switch <code>all</code> to <code>race_ok</code> and make the first arm fail. Which value comes back?</li>
+			<li>Wrap a long sleep in <code>with_timeout(std.time.millis(5))</code> and catch <code>std.tasks.Timeout</code>.</li>
+			<li>Use <code>scope(max_concurrency = 2)</code> with four forks and watch the order they run in.</li>
+			<li><code>fork</code> something and never <code>join</code> it. Read <code>linear_not_consumed</code>.</li>
+			<li>Use <code>std.sync.Atomic&lt;u64&gt;</code> as a counter across forks in a scope. Then try an ordinary <code>u64</code> and read the refusal.</li>
+			<li>Use <code>Shared.new_mutex</code> and <code>with_mutex</code>, calling <code>.share()</code> inside each <code>fork</code>. Then forget a <code>release</code> and read the error.</li>
+			<li>Build a producer/consumer with a bounded <code>Channel.new(2)</code>. Close the input before joining. Then deliberately do it in the wrong order and watch it hang.</li>
+			<li>Use <code>par_map</code> over 100,000 items and compare against a serial loop with <code>blood bench</code>. Then check <code>Tasks.width()</code> on your machine.</li>
+			<li>Use <code>par_for_chunks_mut</code> to fill a buffer in parallel, and confirm that each worker gets a disjoint slice.</li>
+			<li>Try to use a non-<code>shareable</code> service inside a <code>par_map</code> worker. Read the refusal and work out what it is protecting you from.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this async/await?</dt>
+			<dd>
+				<p>
+					No. There are no coloured functions, no <code>async fn</code>, no futures to poll.
+					A task is <code>fork { expr }</code> and the scope that owns it is lexical.
+					The <code>needs { std.tasks.Tasks }</code> row is the nearest thing to a colour, and it is a capability rather than a calling convention.
+				</p>
+			</dd>
+			<dt>Is this Go’s goroutines?</dt>
+			<dd>
+				<p>
+					With the one defect fixed. Go lets a goroutine outlive the function that started it, which is where leaked goroutines come from.
+					A Blood <code>scope</code> cannot return until its tasks are done.
+				</p>
+			</dd>
+			<dt>Why is <code>Task&lt;T, E&gt;</code> linear?</dt>
+			<dd>
+				<p>
+					So that you cannot forget to join or cancel it. “I started some work and never looked at the result” is a bug, and the compiler says so.
+				</p>
+			</dd>
+			<dt>How do I pick <code>PoolTasks</code> versus <code>Deterministic</code>?</dt>
+			<dd>
+				<p>
+					<code>PoolTasks</code> in production, <code>Deterministic</code> in tests.
+					That is the whole decision, and it is a one-word change because they are layers.
+				</p>
+			</dd>
+			<dt>What if my test is flaky?</dt>
+			<dd>
+				<p>
+					Blood’s guidance is blunt and correct: if a seeded failure does not reproduce under <code>--replay</code>, the test depends on thread timing or something outside it.
+					<strong>Find that. Do not add a retry or a sleep.</strong>
+				</p>
+			</dd>
+			<dt>Can I check a concurrent data structure is correct?</dt>
+			<dd>
+				<p>
+					Yes — <code>verify.linearizable</code>, from <a href="../exercise-22-model-checking/">Exercise 22</a>.
+					That combination, deterministic fibers plus a linearizability checker, is about as good as testing concurrency gets.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-22-model-checking/" rel="prev">← Exercise 22: Model Checking</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-24-refinement-types/" rel="next">Exercise 24: Refinement Types and Contracts →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>

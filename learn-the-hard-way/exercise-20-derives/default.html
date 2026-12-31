@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 20: Derives — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="code generation" />
+<meta name="category" content="derive" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="metaprogramming" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 20</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 20: Derives</h1>
+			<p>
+				<code>@derive</code> calls a Blood function at compile time to write code for you
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Blood’s metaprogramming is one feature: <code>@derive</code>.
+		It runs a Blood function during compilation — on Blood’s own <abbr title="Blood Intermediate Representation">BIR</abbr> virtual machine, the same one that evaluates <code>const</code> initializers — and that function generates code.
+	</p>
+	<p>
+		There is no macro language, no token munching, and no separate build step.
+	</p>
+	<section>
+		<h1>JSON</h1>
+		<figure>
+			<pre><code>
+namespace derives
+
+@derive(std.Json, Eq, Show)
+pub struct Observation {
+    @std.Json(rename: "target")
+    name: str,
+    @std.Json(omit_empty: true)
+    crater: Option&lt;str&gt;,
+}
+
+test "json round trip" {
+    let o = Observation { name: "Mimas", crater: .Some("Herschel") }
+    let text = std.json.encode&lt;Observation&gt;(o)
+    assert text.contains("\"target\"")
+    assert std.json.decode&lt;Observation&gt;(text)? == o
+}
+
+test "omit_empty drops None" {
+    let o = Observation { name: "Mimas", crater: .None }
+    assert !std.json.encode&lt;Observation&gt;(o).contains("crater")
+}
+			</code></pre>
+		</figure>
+		<p>
+			For reading JSON you did not define a type for, use <code>std.json.Cursor</code> — it walks strict RFC 8259 JSON with no allocation:
+		</p>
+		<figure>
+			<pre><code>
+let c = std.json.Cursor.new(bytes)
+let id = c.field("user")?.field("id")?.as_u64()?
+			</code></pre>
+		</figure>
+		<p>
+			<code>as_str_raw()</code> is zero-copy; <code>as_str()</code> returns an owned unescaped <code>str</code> and may allocate.
+			Both fail with <code>std.json.Bad</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Command Lines</h1>
+		<figure>
+			<pre><code>
+@derive(Copy, cli.Command)
+pub struct Orbit {
+    @cli.Command(short: "n")
+    moons: u64 = 1,
+    @cli.Command(short: "r")
+    rings: bool = false,
+}
+			</code></pre>
+		</figure>
+		<p>
+			One struct becomes a parser, a usage message and <code>--help</code>. This is <a href="../exercise-19-command-line-programs/">Exercise 19</a>.
+		</p>
+	</section>
+	<section>
+		<h1>Struct-Of-Arrays</h1>
+		<figure>
+			<pre><code>
+@derive(Copy, std.SoA)
+pub struct Star { x: u8, y: u8 }
+
+test "columns" {
+    let stars = Star.SoA.new()
+    stars.push(Star { x: 21, y: 109 })
+    stars.push(Star { x: 64, y: 25 })
+    assert stars.len() == 2
+    assert stars.get_view(0)?.x == 21
+}
+			</code></pre>
+		</figure>
+		<p>
+			Instead of a <code>Vec&lt;Star&gt;</code> interleaving <code>x</code> and <code>y</code> in memory, <code>Star.SoA</code> keeps an <code>x</code> column and a <code>y</code> column.
+			For bulk numeric work — and anything you want to hand to <abbr title="Single Instruction, Multiple Data">SIMD</abbr> — that is a large difference, and it costs you one attribute.
+		</p>
+		<p>
+			The derive generates <code>new</code>, <code>with_capacity</code>, <code>len</code>, <code>is_empty</code>, <code>reserve</code>, <code>clear</code>, <code>truncate</code>, <code>push(move v)</code>, <code>pop() -&gt; Option&lt;T&gt;</code>, <code>swap_remove(i)</code>, <code>set(i, move v)</code>, <code>Default</code>, plus <code>SoA.View</code>, <code>SoA.Ref</code> and <code>SoA.Iter</code> types.
+			The columns are <code>priv</code> and sealed to the type’s home namespace.
+		</p>
+	</section>
+	<section>
+		<h1>HTTP: One Definition, Router And Client</h1>
+		<figure>
+			<pre><code>
+@derive(std.Json, Eq, Show)
+pub struct User { id: i64, name: str }
+
+@derive(http.Api)
+pub service Users {
+    @http.get(path: "/users/{id}")
+    fn get(id: i64) -&gt; User
+}
+
+pub layer Users.Live: Users {
+    fn get(id: i64) -&gt; User { User { id, name: "Ada" } }
+}
+
+test "get a user" {
+    provide { Users.Live, Users.Http.App, http.Call.Loopback } {
+        assert Users.Http.Client { base: "http://local" }.get(42)?.name == "Ada"
+    }
+}
+			</code></pre>
+		</figure>
+		<p>
+			Read that test again. It exercises a real HTTP client against a real HTTP router — and <strong>opens no socket</strong>, because <code>http.Call.Loopback</code> is a layer.
+		</p>
+		<p>
+			The derive generated both halves from one <code>service</code> declaration, so the client and the server <em>cannot</em> disagree about the route or the shape of the response.
+			That class of bug is simply gone.
+		</p>
+		<p>
+			Needs the <code>http</code> package: <code>blood pkg add http</code>.
+		</p>
+	</section>
+	<section>
+		<h1>SQL</h1>
+		<figure>
+			<pre><code>
+@derive(sql.Row)
+pub struct Order { customer: str, total: i64 }
+
+test "find orders over 100" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        sql.exec_script("CREATE TABLE orders(customer TEXT, total INTEGER)")?
+        let _ = sql.exec(
+            "INSERT INTO orders(customer, total) VALUES(?, ?), (?, ?)",
+            [sql.text("Acme"), sql.int(45), sql.text("Beacon"), sql.int(180)],
+        )?
+        let rows = sql.query_as&lt;Order&gt;(
+            "SELECT customer, total FROM orders WHERE total &gt; ?",
+            [sql.int(100)],
+        )?
+        assert rows.len() == 1 &amp;&amp; rows[0].customer == "Beacon"
+    }
+}
+			</code></pre>
+		</figure>
+		<p>
+			<code>sql.sqlite.Memory</code> is backed by <strong><code>bsqlite</code></strong> — a SQLite implementation <em>written in Blood</em>, in the same repository.
+			There is a PostgreSQL client too (<code>sql.pg</code>, <code>pg</code>).
+		</p>
+	</section>
+	<section>
+		<h1>The Full List</h1>
+		<figure>
+			<pre><code>
+Copy  Eq  Ord  Hash  Show  Default
+std.Json  std.SoA  std.Draw
+cli.Command  http.Api  sql.Row
+bind.Pack  abi.C  abi.Metal
+			</code></pre>
+		</figure>
+		<dl>
+			<dt><code>Copy</code></dt><dd><p>The structural marker that makes a type bitwise-copyable.</p></dd>
+			<dt><code>Eq</code>, <code>Ord</code></dt><dd><p>The only operator traits. Without them, <code>==</code> and <code>&lt;</code> do not work on your type.</p></dd>
+			<dt><code>Show</code></dt><dd><p>Required for string interpolation. Prints qualified variant names.</p></dd>
+			<dt><code>std.Draw</code></dt><dd><p>Makes a type drawable from a <code>std.Tape</code> — this is what property testing uses. (<a href="../exercise-21-property-testing/">Exercise 21</a>.)</p></dd>
+			<dt><code>abi.C</code></dt><dd><p>C <abbr title="Application Binary Interface">ABI</abbr> declarations and headers. Also works on <code>extern service</code> and <code>@export</code> functions.</p></dd>
+			<dt><code>abi.Metal</code></dt><dd><p>Raw 3D and custom shaders. (Desktop and iOS UI goes through <code>pkg/ui</code> instead.)</p></dd>
+		</dl>
+		<p>
+			Derives work on <strong>generic</strong> types too — one impl, instantiated per use.
+		</p>
+	</section>
+	<section>
+		<h1>The Rule You Must Remember</h1>
+		<p>
+			<strong>Never derive <code>Clone</code>, and never <code>impl</code> a structural trait.</strong>
+		</p>
+		<p>
+			<code>@derive(Clone)</code> is refused with <code>derive_attr</code>; <code>impl std.Clone</code> is refused with <code>unsupported_type</code>.
+			The same applies to <code>std.Copy</code>, <code>std.Discard</code>, <code>std.Storable</code>, <code>std.Portable</code> and <code>std.Shareable</code>.
+		</p>
+		<p>
+			All of those are decided <em>structurally</em> from the type’s parts.
+			<code>.clone()</code> is built in and always available on a non-<code>linear</code>, non-<code>@interior_mut</code> type whose fields are themselves cloneable.
+		</p>
+	</section>
+	<section>
+		<h1>Why This Design Is Good</h1>
+		<p>
+			The style guide states the principle: <strong>state a fact once</strong>.
+		</p>
+		<p>
+			A hand-written switch over an enum’s variants <em>drifts</em> — someone adds a variant and forgets one of the four places that enumerate them.
+			A derive cannot drift, because it reads the type.
+		</p>
+		<p>
+			So the rule is: if you are about to write the second <code>match</code> over the same set of cases, derive it, or build one <code>const</code> table and read from that.
+		</p>
+		<p>
+			The HTTP example is the strongest version of this argument. A route path written twice — once in the server and once in the client — is a bug waiting to happen. Written once and derived twice, it is not.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+… tests, all passed
+			</code></pre>
+		</figure>
+		<p>
+			(The HTTP and SQL examples need their packages added first.)
+		</p>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Run <code>blood show --expanded derives.Observation</code> and read what <code>@derive(std.Json)</code> actually generated.</li>
+			<li>Remove <code>@std.Json(rename: "target")</code> and confirm the key changes.</li>
+			<li>Remove <code>omit_empty</code> and see what a <code>.None</code> serialises to.</li>
+			<li>Add a field to <code>Observation</code> and decode JSON that lacks it. What happens? Now give it a default.</li>
+			<li>Decode malformed JSON and read the <code>std.json.Bad</code> failure.</li>
+			<li>Use <code>std.json.Cursor</code> to pull one field out of a large document without decoding the whole thing. Compare allocations with <code>blood profile --alloc</code>.</li>
+			<li>Try <code>@derive(Clone)</code>. Read <code>derive_attr</code>. Then confirm <code>.clone()</code> already works.</li>
+			<li>Remove <code>Eq</code> and try <code>==</code>. Then remove <code>Show</code> and try interpolation.</li>
+			<li>Build a <code>Star.SoA</code> with 100,000 entries and sum the <code>x</code> column. Compare against a <code>Vec&lt;Star&gt;</code> with <code>blood bench</code>.</li>
+			<li>Add the <code>http</code> package and get the <code>Users</code> example running. Then change the route path and confirm that <em>both</em> the client and the server move with it.</li>
+			<li>Add <code>sql</code> and <code>sql.sqlite</code> and get the <code>Order</code> example running.</li>
+			<li>Put <code>@derive(Show)</code> on a generic struct and confirm one derive serves every instantiation.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Can I write my own derive?</dt>
+			<dd>
+				<p>
+					A derive is a Blood function run at compile time, and the mechanism is documented in the repository — but at <code>0.0.28</code> this is squarely in “read the compiler source” territory.
+					For now, treat the provided list as the surface.
+				</p>
+			</dd>
+			<dt>What runs the derive?</dt>
+			<dd>
+				<p>
+					The <abbr title="Blood Intermediate Representation">BIR</abbr> virtual machine — the same interpreter that runs <code>const</code> initializers and that <code>blood test --engine vm</code> uses.
+					That is why compile-time code is subject to a step budget.
+				</p>
+			</dd>
+			<dt>Is this like Rust’s procedural macros?</dt>
+			<dd>
+				<p>
+					Similar role, different mechanism. Rust’s derives operate on token streams and are compiled as separate crates.
+					Blood’s run as ordinary Blood against the resolved type, in the same build.
+				</p>
+			</dd>
+			<dt>Is this like Zig’s <code>comptime</code>?</dt>
+			<dd>
+				<p>
+					Closer. Both execute the language itself at compile time. Zig’s is a general facility woven through the language; Blood’s is concentrated into one attribute.
+				</p>
+			</dd>
+			<dt>Does <code>@derive</code> slow down compilation?</dt>
+			<dd>
+				<p>
+					It is work, and it is work the incremental store caches. In practice the cost shows up in <code>blood build</code>, not in <code>blood check</code>.
+				</p>
+			</dd>
+			<dt>Why is <code>Copy</code> a derive rather than a keyword?</dt>
+			<dd>
+				<p>
+					It used to be <code>copy struct</code>, and that syntax is now refused.
+					Folding it into <code>@derive</code> keeps all the structural decisions about a type in one place, which is tidier.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-19-command-line-programs/" rel="prev">← Exercise 19: Command-Line Programs</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-21-property-testing/" rel="next">Exercise 21: Property Testing and Shrinking →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>

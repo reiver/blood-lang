@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 21: Property Testing and Shrinking — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="fuzzing" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="property testing" />
+<meta name="category" content="shrinking" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 21</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 21: Property Testing and Shrinking</h1>
+			<p>
+				generated input, minimised counterexamples, and a token that replays exactly
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		Type this in. It is the example from Blood’s own README, and it fails on purpose:
+	</p>
+	<figure>
+		<pre><code>
+namespace props
+
+pub fn page_count(rows: u64) -&gt; u64 { rows / 25 }
+
+test "all rows fit on the pages" (seed: u64, mut random: std.Tape) {
+    let rows = random.pick(1000)
+    assert page_count(rows) * 25 &gt;= rows
+}
+		</code></pre>
+	</figure>
+	<figure>
+		<pre><code>
+blood test
+		</code></pre>
+	</figure>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+all rows fit on the pages FAILED (seed 0)
+  shrunk from 535 rows to 1
+  assertion_failed: 0 &lt; 1
+  replay: blood test --replay bt1_…
+			</code></pre>
+		</figure>
+		<p>
+			Three things happened there, and each is worth noticing separately.
+		</p>
+		<ol>
+			<li>
+				It <strong>generated</strong> an input. With seed 0 it picked 535 rows, and the assertion failed.
+			</li>
+			<li>
+				It <strong>shrank</strong> the failure. 535 is a useless counterexample; <strong>1 row</strong> is an obvious one, and the minimised message — <code>0 &lt; 1</code> — states the bug exactly: zero pages for one row.
+			</li>
+			<li>
+				It printed a <strong><code>bt1_</code> replay token</strong>. That token reproduces this exact case, deterministically, forever.
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>How A Property Test Is Declared</h1>
+		<figure>
+			<pre><code>
+test "name" (seed: u64) { … }
+test "name" (seed: u64, mut t: std.Tape) { … }
+			</code></pre>
+		</figure>
+		<dl>
+			<dt><code>(seed: u64)</code></dt>
+			<dd><p>Runs the test with seeds <strong>0 through 7</strong>.</p></dd>
+			<dt><code>(seed: u64, mut t: std.Tape)</code></dt>
+			<dd>
+				<p>
+					Adds a <strong>tape</strong> — the source of generated values.
+					Drawing from a tape is what makes shrinking possible: the framework shrinks the <em>tape</em>, and your test re-runs against the smaller one.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			Taped tests default to the <strong>VM engine</strong> (fibers, deterministic), and <code>--replay</code>, <code>--fuzz</code> and <code>--trace</code> all require it.
+			You can run them with <code>--engine native</code> or <code>--release</code>, but then you lose replay.
+		</p>
+	</section>
+	<section>
+		<h1>Drawing Values</h1>
+		<figure>
+			<pre><code>
+t.pick(n)                   // 0 .. n
+t.draw&lt;T&gt;()                 // any T that derives std.Draw
+t.uint_span(lo, hi)
+t.vec(max, elem)
+			</code></pre>
+		</figure>
+		<p>
+			<code>@derive(std.Draw)</code> makes your own types drawable, which is what lets you generate a sequence of <em>actions</em> rather than just numbers:
+		</p>
+		<figure>
+			<pre><code>
+@derive(Copy, Show, std.Draw)
+pub enum Action {
+    Deposit(u32)
+    Withdraw(u32)
+    Lock
+}
+
+test "a locked balance never decreases" (seed: u64, mut random: std.Tape) {
+    let v = Vault { balance: 0, locked: false }
+    for _ in 0..random.pick(10) {
+        let before = v
+        apply(mut v, random.draw&lt;Action&gt;())
+        if !before.locked { continue }
+        assert v.balance &gt;= before.balance
+    }
+}
+			</code></pre>
+		</figure>
+		<p>
+			That is a <strong>state-machine property test</strong>, and it is where this technique earns its keep.
+			You are no longer testing one function with one input; you are testing that an <em>invariant</em> survives any sequence of operations.
+		</p>
+	</section>
+	<section>
+		<h1>The Flags</h1>
+		<figure>
+			<pre><code>
+blood test --seed 5                   # one seed
+blood test --seeds 0:64               # a sweep of 64
+blood test --fuzz 1000                # 1000 candidates
+blood test --fuzz 30s                 # search for 30 seconds
+blood test --replay bt1_…             # one exact case
+blood test --trials 200
+blood test --shrink-probes 50
+blood test --trace 'name' --seed 5    # one case, with an event log
+			</code></pre>
+		</figure>
+		<p>
+			The rules on <code>--replay</code> are strict, and deliberately so: the token must be a valid <code>bt1_</code> naming an exact seeded root, with no normalisation, at most 1,048,576 draws, and <strong>the draws must fit and be read in full</strong>.
+			You pass it <em>alone</em> — no targets, no <code>-k</code>, no tags.
+		</p>
+		<p>
+			That strictness is what makes a replay token a reliable artefact to paste into a bug report.
+		</p>
+	</section>
+	<section>
+		<h1>The Workflow</h1>
+		<p>
+			This is the loop the design is built around:
+		</p>
+		<ol>
+			<li><code>blood test</code> fails on a seeded test and prints a <code>bt1_</code> token.</li>
+			<li><code>blood test --replay bt1_…</code> reproduces it exactly.</li>
+			<li>If it still fails — good. Fix the bug, and <strong>keep the token in a regression test</strong> (<code>std.tape.decode_token</code>, <code>std.Tape.replaying_strict</code>, or <code>verify.property(regress: …)</code>).</li>
+			<li>
+				If it <em>passes</em> on replay — the test depends on thread timing or on something outside it.
+				Blood’s guidance is explicit here: <strong>find that. Do not add a retry or a sleep.</strong>
+			</li>
+		</ol>
+	</section>
+	<section>
+		<h1>The <code>verify</code> Package</h1>
+		<p>
+			For more control, add the package:
+		</p>
+		<figure>
+			<pre><code>
+blood pkg add verify --test
+			</code></pre>
+		</figure>
+		<figure>
+			<pre><code>
+test "zigzag round trips" {
+    verify.property(seed: 494, trials: 200) { mut t =&gt;
+        let bits = t.draw&lt;u64&gt;()
+        zigzag_decode(zigzag_encode(bits)) == bits
+    }
+}
+			</code></pre>
+		</figure>
+		<p>
+			<code>verify.property</code> and <code>verify.check</code> run tape properties with shrinking, and take <code>replay:</code> and <code>regress:</code> tokens.
+			<code>verify.compare</code> shrinks <em>differential</em> failures — give it two implementations and it finds the smallest input on which they disagree.
+		</p>
+		<p>
+			The package also carries two things worth knowing about now:
+		</p>
+		<dl>
+			<dt><code>verify.ReachTracker</code> — catching vacuous passes</dt>
+			<dd>
+				<p>
+					A property test that never actually reaches the interesting branch passes, and tells you nothing.
+					Declare what should happen — <code>rt.expect(.Sometimes, "withdrew while locked")</code> — record <code>sometimes</code>, <code>always</code>, <code>reachable</code>, <code>unreachable</code> as you go, and call <code>rt.assert_all()</code>.
+					This is Blood’s answer to “is my test actually testing anything,” and it is better than line coverage.
+				</p>
+			</dd>
+			<dt><code>verify.breaks</code> — mutation testing</dt>
+			<dd>
+				<p>
+					<code>verify.breaks(mutant, proof, .{}).assert_caught()</code> asks: if I deliberately break the implementation, does my check notice?
+					<code>verify.assert_all_break(checks)</code> does it for a set.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Run the failing test. Note the shrunk value and the replay token. Write the token down.</li>
+			<li>Fix <code>page_count</code> to round up. Confirm the test passes.</li>
+			<li>Deliberately break it again and run <code>blood test --replay</code> with the old token. Does it still fail?</li>
+			<li>Run <code>blood test --seeds 0:64</code> on the broken version. How many seeds find it?</li>
+			<li>Run <code>blood test --fuzz 10s</code> and compare.</li>
+			<li>Make <code>random.pick(1000)</code> into <code>random.pick(10)</code> and re-run. Does shrinking still produce 1?</li>
+			<li>Write the <code>Vault</code> / <code>Action</code> state-machine test above, with the deliberate bug (a <code>Withdraw</code> that forgets the lock check). Watch it shrink to a minimal action sequence.</li>
+			<li>Add <code>@derive(std.Draw)</code> to a struct with three fields and draw it directly.</li>
+			<li>Run a taped test with <code>--engine native</code>. Confirm you lose replay, and understand why.</li>
+			<li>Add <code>verify.ReachTracker</code> to the vault test and declare that the <code>Lock</code> action must be drawn <em>sometimes</em>. Then set <code>pick(1)</code> so it almost never is, and watch the tracker fail a test that was otherwise green.</li>
+			<li>Use <code>verify.compare</code> on two implementations of the same function — a simple one and a clever one — and let it find where they disagree.</li>
+			<li>Run <code>blood test --trace 'all rows fit on the pages' --seed 0</code> and read the event log.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>How is this different from fuzzing?</dt>
+			<dd>
+				<p>
+					Fuzzing throws bytes at a program and looks for crashes.
+					A property test generates <em>typed</em> values and checks an <em>invariant you stated</em>, then minimises the counterexample.
+					Blood gives you both — <code>--fuzz</code> searches, <code>--seeds</code> sweeps, and the property is what decides whether a run passed.
+				</p>
+			</dd>
+			<dt>Why do taped tests need the VM engine?</dt>
+			<dd>
+				<p>
+					Because replay requires that the same tape produces the same execution.
+					The VM runs on fibers with a deterministic scheduler; native execution does not give that guarantee.
+				</p>
+			</dd>
+			<dt>What is a <code>bt1_</code> token, concretely?</dt>
+			<dd>
+				<p>
+					An encoding of the tape that produced the failure, tied to an exact seeded root.
+					It is not a seed — it is the draws themselves — which is why it survives changes elsewhere in the test suite, and why it has a size limit.
+				</p>
+			</dd>
+			<dt>My property test passes but I do not believe it.</dt>
+			<dd>
+				<p>
+					You are right to be suspicious — a test that never reaches the interesting case passes trivially.
+					That is exactly what <code>verify.ReachTracker</code> is for.
+				</p>
+			</dd>
+			<dt>How many trials should I run?</dt>
+			<dd>
+				<p>
+					Enough to be useful in the inner loop and no more; use <code>--fuzz</code> in CI for a longer search.
+					Keep any token you find as a <code>regress:</code> entry, so a one-off discovery becomes a permanent test.
+				</p>
+			</dd>
+			<dt>Can I property-test code with effects?</dt>
+			<dd>
+				<p>
+					Yes — combine it with <code>provide</code>. A property test running against <code>std.sys.MemFs</code> and <code>std.sys.Clock.Fixed</code> is deterministic and fast, and that composition is the point of the whole design.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-20-derives/" rel="prev">← Exercise 20: Derives</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-22-model-checking/" rel="next">Exercise 22: Model Checking →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>

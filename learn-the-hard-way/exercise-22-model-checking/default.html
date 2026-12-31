@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 22: Model Checking — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="formal methods" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="model checking" />
+<meta name="category" content="verify" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 22</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 22: Model Checking</h1>
+			<p>
+				explore every reachable state, and get the shortest path to the bug
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<a href="../exercise-21-property-testing/">Property testing</a> samples.
+		<strong>Model checking is exhaustive.</strong>
+		Over a finite model, it visits every reachable state, and when a rule breaks it reports the <em>shortest</em> sequence of steps that breaks it.
+	</p>
+	<p>
+		Most languages make you leave the language to do this — TLA⁺, Alloy, a separate tool, a separate specification.
+		Blood puts it in a package you add in one line.
+	</p>
+	<figure>
+		<pre><code>
+blood pkg add verify --test
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Airlock</h1>
+		<p>
+			This is the project’s own example, and it is a good one, because the bug is the kind nobody finds by testing.
+		</p>
+		<p>
+			An airlock has an inner door and an outer door. <strong>They must never both be open.</strong>
+			The obvious implementation checks the other door before opening:
+		</p>
+		<figure>
+			<pre><code>
+namespace airlock
+
+@derive(Copy, Eq, Show)
+pub struct State { inner: bool, outer: bool }
+
+@derive(Copy, Show, std.Draw)
+pub enum Action { OpenInner, OpenOuter, CloseInner, CloseOuter }
+
+@derive(Copy)
+pub struct Airlock { interlock: bool }
+			</code></pre>
+		</figure>
+		<figure>
+			<pre><code>
+test "both doors must never be open together" {
+    let lock = Airlock { interlock: false }
+    let model = verify.spec&lt;Airlock, State, Action&gt;(lock)
+    let report = model.try_explore(.{ name: "airlock" })
+    assert report.verdict is verify.Proof.Proved { .. }
+}
+			</code></pre>
+		</figure>
+		<p>
+			With <code>interlock: false</code>, this test <strong>fails</strong>, and the report says something like:
+		</p>
+		<figure>
+			<pre><code>
+both doors open in 4 steps:
+  both checks ran before either door opened
+			</code></pre>
+		</figure>
+		<p>
+			That is the classic time-of-check-to-time-of-use race, found without running the real system, without threads, and without luck.
+			Set <code>interlock: true</code> and the verdict becomes <code>Proved</code>.
+		</p>
+	</section>
+	<section>
+		<h1>A Model Is Four Functions</h1>
+		<p>
+			<code>verify.Model&lt;S, A&gt;</code> wants:
+		</p>
+		<dl>
+			<dt><code>init</code></dt><dd><p>The starting state (or states).</p></dd>
+			<dt><code>actions</code></dt><dd><p>What can happen next from a given state.</p></dd>
+			<dt><code>step</code></dt><dd><p>Apply an action: <code>S</code> and <code>A</code> to <code>Option&lt;S&gt;</code>. Returning <code>.None</code> means the action is not possible here.</p></dd>
+			<dt><code>check</code></dt><dd><p>The invariant that must hold in every state.</p></dd>
+		</dl>
+		<p>
+			Bind it with <code>verify.spec&lt;M, S, A&gt;(model)</code>, then drive it.
+		</p>
+	</section>
+	<section>
+		<h1>The Drivers</h1>
+		<dl>
+			<dt><code>explore</code></dt>
+			<dd><p>Visit every reachable state. This is the core one.</p></dd>
+			<dt><code>liveness</code></dt>
+			<dd><p>Check that something good eventually happens, not just that nothing bad does.</p></dd>
+			<dt><code>conform</code></dt>
+			<dd>
+				<p>
+					Check a <strong>real implementation</strong> (a <code>verify.Sut&lt;S, A&gt;</code>) against the model.
+					This is the one that pays for itself: your model says what <em>should</em> happen, and <code>conform</code> runs the same action sequences against the actual code.
+				</p>
+			</dd>
+			<dt><code>linearizable</code></dt>
+			<dd><p>Check that concurrent operations are equivalent to <em>some</em> sequential order. For lock-free data structures and anything shared between tasks.</p></dd>
+			<dt><code>simulate</code> / <code>simulate_with</code></dt>
+			<dd><p>No model needed — run and observe.</p></dd>
+			<dt><code>campaign</code></dt>
+			<dd><p>Run a set of them together.</p></dd>
+		</dl>
+		<p>
+			Each has a <code>try_*</code> variant.
+			The distinction matters: the <strong>plain drivers assert <code>.Proved</code></strong> for you, while <code>try_*</code>, <code>simulate</code> and <code>verify.campaign</code> <strong>assert nothing</strong> — you must call <code>proof.assert_ok()</code> or <code>explored.verdict.assert_proved()</code> yourself.
+		</p>
+		<p>
+			A <code>try_*</code> whose result you never check is a test that cannot fail. That is the trap in this API.
+		</p>
+	</section>
+	<section>
+		<h1>Reading A Verdict</h1>
+		<p>
+			<code>verify.Proof&lt;A&gt;</code> has five outcomes, and they are not all “pass” or “fail”:
+		</p>
+		<dl>
+			<dt><code>.Proved</code></dt>
+			<dd><p>Every reachable state was visited and the invariant held. This is the real answer.</p></dd>
+			<dt><code>.Bounded</code></dt>
+			<dd><p>Held within the bound that was explored. Not the same as proved — the bound may be hiding something.</p></dd>
+			<dt><code>.Sampled</code></dt>
+			<dd><p>Held on the cases that were tried. This is property testing wearing a model-checking hat.</p></dd>
+			<dt><code>.Violated</code></dt>
+			<dd><p>A counterexample exists, and here is the shortest path to it.</p></dd>
+			<dt><code>.Unknown</code></dt>
+			<dd><p>Inconclusive. Treat it as a failure to learn something, not as a pass.</p></dd>
+		</dl>
+		<p>
+			Model drivers assert <code>.Proved</code> (<code>linearizable</code> with <code>replay</code> will also accept <code>.Sampled</code>); <code>property</code>, <code>compare</code> and <code>campaign</code> take either.
+		</p>
+	</section>
+	<section>
+		<h1>Vacuous Passes</h1>
+		<p>
+			The most dangerous result in all of verification is a green test that never reached the interesting state.
+		</p>
+		<p>
+			<code>verify.ReachTracker</code> exists for exactly this. You <em>declare</em> what the exploration must encounter:
+		</p>
+		<figure>
+			<pre><code>
+let rt = verify.ReachTracker.new()
+rt.expect(.Sometimes, "both doors closed")
+rt.expect(.Sometimes, "inner open")
+rt.expect(.Always, "at most one open")
+// ... record rt.sometimes(...), rt.always(...), rt.reachable(...), rt.unreachable(...)
+rt.assert_all()
+			</code></pre>
+		</figure>
+		<p>
+			If a state you said should be reachable never was, the tracker fails the test — even though the invariant was never violated.
+		</p>
+		<p>
+			Use it. A model that never explores the dangerous interleaving proves nothing, and will happily say <code>Proved</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Mutation Testing</h1>
+		<p>
+			The other way to check your checks: deliberately break the implementation and confirm the model notices.
+		</p>
+		<figure>
+			<pre><code>
+verify.breaks(mutant, proof, .{}).assert_caught()
+verify.assert_all_break(checks)
+			</code></pre>
+		</figure>
+		<p>
+			If a mutant survives, your invariant is too weak. This is the fastest way to find a specification that does not actually specify anything.
+		</p>
+	</section>
+	<section>
+		<h1>Be Honest About What This Proves</h1>
+		<p>
+			Three limits, worth stating plainly:
+		</p>
+		<ol>
+			<li>
+				<strong>A proof is about the model, not the program.</strong>
+				<code>.Proved</code> means your <em>model</em> cannot reach a bad state. Whether the model matches the code is a separate question — which is what <code>conform</code> is for, and why you should use it.
+			</li>
+			<li>
+				<strong>The model must be finite.</strong>
+				Exhaustive exploration of an unbounded state space is not exhaustive. Keep the model small on purpose: two doors, three messages, four nodes. Small models find real bugs.
+			</li>
+			<li>
+				<strong><code>requires</code> and <code>ensures</code> are not this.</strong>
+				Those are runtime contracts, checked while the program runs. Blood’s own security policy says: “They are not proofs.” (<a href="../exercise-24-refinement-types/">Exercise 24</a>.)
+			</li>
+		</ol>
+		<p>
+			Within those limits, this is a genuinely unusual thing to have in a general-purpose language’s standard package set.
+			Most teams who would benefit from a model checker never use one, because it means learning a second language and maintaining a second artefact.
+			Here it is a test.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+both doors must never be open together FAILED
+  verdict: Violated
+  shortest counterexample (4 steps):
+    OpenInner check, OpenOuter check, OpenInner, OpenOuter
+
+# after setting interlock: true
+$ blood test
+1 test, 1 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Build the airlock model with <code>interlock: false</code> and read the counterexample. Count the steps by hand.</li>
+			<li>Fix it and confirm the verdict becomes <code>.Proved</code>.</li>
+			<li>Add a third door. How does the state space grow? Is it still fast?</li>
+			<li>Weaken the invariant to something trivially true (<code>true</code>). Confirm it still says <code>.Proved</code> — and understand why that is the most dangerous output in this exercise.</li>
+			<li>Now use <code>verify.breaks</code> on that weakened check and confirm the mutant survives.</li>
+			<li>Add a <code>ReachTracker</code> declaring that “both doors closed” must be reached <em>sometimes</em>. Then restrict <code>actions</code> so it never is, and watch the tracker fail a green test.</li>
+			<li>Use <code>try_explore</code> and <em>do not</em> check the verdict. Confirm the test passes regardless. Never do this again.</li>
+			<li>Write a <code>Sut</code> wrapping a real implementation and run <code>conform</code>. Introduce a deliberate divergence and watch it get caught.</li>
+			<li>Model a two-slot bounded buffer with a producer and a consumer. Check that it never over- or under-flows.</li>
+			<li>Use <code>liveness</code> to check that a message sent is eventually delivered, then add a path where it can be dropped forever.</li>
+			<li>Try <code>linearizable</code> on a shared counter built with <code>std.sync.Atomic</code>.</li>
+			<li>Read the <code>pkg/verify</code> README in the repository and look at what else is in there.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this TLA⁺?</dt>
+			<dd>
+				<p>
+					Same family of idea — specify a state machine, explore it exhaustively, get a minimal counterexample — in a much smaller package, written in the same language as your program.
+					TLA⁺ is far more expressive and has temporal logic, refinement mappings and a mature checker behind it.
+					<code>pkg/verify</code> is the version you will actually use on a Tuesday.
+				</p>
+			</dd>
+			<dt>How big a model can I check?</dt>
+			<dd>
+				<p>
+					Small. The state space is exponential in the number of independent components, and exhaustive means exhaustive.
+					This is not a weakness to engineer around — small models are where this technique works best. Two or three of something, not twenty.
+				</p>
+			</dd>
+			<dt>What is <code>conform</code> for, really?</dt>
+			<dd>
+				<p>
+					Closing the gap between the model and the program.
+					It runs the same action sequences the model explores against your <em>actual</em> implementation and checks they agree.
+					Without it, a proof is a statement about a document.
+				</p>
+			</dd>
+			<dt>Does this replace tests?</dt>
+			<dd>
+				<p>
+					No. Use example tests for behaviour, property tests for invariants over generated input, and model checking for <em>concurrency and protocol</em> bugs — the interleavings nobody thinks to write a test for.
+					The airlock race is the archetype.
+				</p>
+			</dd>
+			<dt>Can I replay a model-checking failure?</dt>
+			<dd>
+				<p>
+					Yes — the same <code>bt1_</code> token mechanism. Pass it to <code>replay:</code>, <code>regress:</code>, <code>verify.replay_simulate</code>, or <code>Spec.replay_trace</code>.
+				</p>
+			</dd>
+			<dt>Is this unique to Blood?</dt>
+			<dd>
+				<p>
+					The techniques are decades old and the implementation is young.
+					What is unusual is the packaging — one <code>blood pkg add</code>, one <code>test</code> block, the same language, in the box.
+					A Lobsters commenter called the combination a zeitgeist rather than a discovery, and that is fair; it is also the part of Blood most likely to be worth copying.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-21-property-testing/" rel="prev">← Exercise 21: Property Testing and Shrinking</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-23-structured-concurrency/" rel="next">Exercise 23: Structured Concurrency →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
