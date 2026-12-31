@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 16: defer and errdefer — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="cleanup" />
+<meta name="category" content="defer" />
+<meta name="category" content="errdefer" />
+<meta name="category" content="learn the hard way" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 16</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 16: <code>defer</code> and <code>errdefer</code></h1>
+			<p>
+				cleanup in reverse — and the one exit it does not cover
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace cleanup
+
+pub fn write_line(path: str, line: str) -&gt; ()
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line)?
+}
+
+pub fn order() -&gt; str {
+    let log: str = ""
+    {
+        log.push("a")
+        defer log.push("3")
+        log.push("b")
+        defer log.push("2")
+        log.push("c")
+        defer log.push("1")
+    }
+    log
+}
+
+test "defers run in reverse" {
+    assert order() == "abc123"
+}
+
+test "a file round trip" {
+    provide { std.sys.MemFs } {
+        write_line("/note.txt", "hello\n")?
+        assert std.sys.Fs.read_text("/note.txt")? == "hello\n"
+    }
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>What <code>defer</code> Does</h1>
+		<p>
+			<code>defer <var>action</var></code> registers something to run when the enclosing block exits — <strong>in reverse order of registration</strong>.
+		</p>
+		<p>
+			It runs on <em>structured</em> exits, which means all of these:
+		</p>
+		<ul>
+			<li>falling off the end of the block</li>
+			<li><code>return</code></li>
+			<li><code>?</code> propagating a failure</li>
+			<li><code>fail</code></li>
+			<li><code>break</code></li>
+			<li><code>continue</code></li>
+		</ul>
+		<p>
+			The point is that the cleanup sits <em>next to</em> the thing it cleans up.
+			<code>open</code> on one line, <code>defer close</code> on the next, and now there is no path out of the function that leaks the descriptor.
+		</p>
+	</section>
+	<section>
+		<h1>The Exit It Does Not Cover</h1>
+		<p>
+			<strong><code>defer</code> does not run on a trap.</strong>
+		</p>
+		<p>
+			Integer overflow, an out-of-bounds index, a division by zero, a failed <code>assert</code> or <code>requires</code> — none of these unwind.
+			The process is going down and your cleanup is skipped.
+		</p>
+		<p>
+			This is consistent with <a href="../exercise-15-failures/">Exercise 15</a>: a trap means an invariant is already broken, so running more of your code is not obviously safe.
+			But it is worth knowing before you rely on a <code>defer</code> for something that must happen — for an external resource that outlives the process, like a lock file, you need a different mechanism.
+		</p>
+	</section>
+	<section>
+		<h1><code>errdefer</code></h1>
+		<p>
+			<code>errdefer <var>action</var></code> runs <strong>only on failure</strong>.
+		</p>
+		<p>
+			The use case is a multi-step construction where you must undo the earlier steps if a later one fails, but <em>keep</em> them if everything succeeds:
+		</p>
+		<figure>
+			<pre><code>
+let a = acquire_a()?
+errdefer release_a_quiet(move a)
+let b = acquire_b()?
+errdefer release_b_quiet(move b)
+let c = acquire_c()?
+combine(move a, move b, move c)
+			</code></pre>
+		</figure>
+		<p>
+			If <code>acquire_c</code> fails, <code>b</code> and then <code>a</code> are released. If everything succeeds, nothing is released and <code>combine</code> gets all three.
+		</p>
+		<p>
+			<strong><code>errdefer</code> cannot itself fail.</strong> That is a hard rule — you are already handling one failure, and a second one has nowhere to go.
+		</p>
+		<p>
+			<code>errdefer { … }</code> with a block also works, where <code>defer</code> wants a single action.
+		</p>
+	</section>
+	<section>
+		<h1>The Rules That Refuse</h1>
+		<dl>
+			<dt><code>jump_out_of_defer</code></dt>
+			<dd>
+				<p>
+					You cannot jump out of a deferred action — including with <code>?</code> causing an early return.
+					A <code>defer</code> runs during someone else’s exit; it does not get its own.
+				</p>
+			</dd>
+			<dt>A failing <code>defer</code> during unwinding loses</dt>
+			<dd>
+				<p>
+					<code>defer close(move fd)?</code> <em>does</em> propagate on a normal exit.
+					But if you are already unwinding from a failure, the <strong>original failure wins</strong> and the cleanup error is discarded.
+				</p>
+			</dd>
+			<dt>Cleanup and linear values do not mix casually</dt>
+			<dd>
+				<p>
+					If you are returning a <code>linear</code> value and a <code>defer</code> fails, the transfer is <strong>cancelled</strong> and you get <code>linear_not_consumed</code>.
+					Handle cleanup errors locally before returning a linear value. (<a href="../exercise-25-linear-types/">Exercise 25</a>.)
+				</p>
+			</dd>
+			<dt>Layer cleanup steps are restricted</dt>
+			<dd>
+				<p>
+					Inside a <code>layer</code>, a <code>defer</code> or <code>errdefer</code> must be a <strong>single direct, non-generic call</strong> — no blocks, no nested call arguments.
+					(<a href="../exercise-17-services/">Exercise 17</a>.)
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>The <code>_quiet</code> Convention</h1>
+		<p>
+			You will notice <code>close_quiet</code> and <code>TempDir.close_quiet</code> in the standard library.
+		</p>
+		<p>
+			That suffix means “does not fail” — a cleanup function designed to be used in a <code>defer</code> without introducing a second error path.
+			When you write your own resource type, provide both: a <code>close</code> that reports problems, and a <code>close_quiet</code> for <code>defer</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Keeping A Value Alive On Purpose</h1>
+		<p>
+			A subtle one from the bytes guide, which matters at the <abbr title="Foreign Function Interface">FFI</abbr> boundary:
+		</p>
+		<p>
+			<strong>A value is freed after its <em>last use</em>, not at the end of its block</strong> — and an address that C code is holding is <em>not</em> a use as far as Blood is concerned.
+		</p>
+		<p>
+			So if you hand a pointer to C and then stop touching the Blood value, the buffer can be freed while C still has the address. The documented idiom:
+		</p>
+		<figure>
+			<pre><code>
+priv fn keep&lt;T&gt;(_v: T) {}
+
+// ...
+defer keep(v)
+			</code></pre>
+		</figure>
+		<p>
+			That makes the end of the block a use of <code>v</code>, which keeps it alive until then.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Predict the output of <code>order()</code> before you run it. Then run it.</li>
+			<li>Add a <code>return</code> in the middle of the block in <code>order()</code> and confirm the already-registered defers still run.</li>
+			<li>Add a <code>fail</code> in the middle and confirm the same.</li>
+			<li>Now add a division by zero in the middle. Confirm the defers do <em>not</em> run. This is the important drill.</li>
+			<li>Write a function with both a <code>defer</code> and an <code>errdefer</code>, and call it twice — once succeeding, once failing. Log which cleanups ran.</li>
+			<li>Make an <code>errdefer</code> action that can fail. Read the refusal.</li>
+			<li>Put a <code>?</code> inside a <code>defer</code> action that triggers an early return. Read <code>jump_out_of_defer</code>.</li>
+			<li>Write <code>defer std.sys.Fs.close(move fd)?</code> (the failing version) and exercise both the success and failure paths. Confirm the original failure wins.</li>
+			<li>Register a <code>defer</code> inside a <code>for</code> loop body. When does it run — each iteration, or once at the end?</li>
+			<li>Use <code>std.r#test.TempDir.with_prefix("t")?</code> with <code>defer std.r#test.TempDir.close_quiet(move t)</code> in a test, and confirm the directory is gone afterwards.</li>
+			<li>Write your own resource struct with <code>open</code>, <code>close</code> and <code>close_quiet</code>, and use it with <code>defer</code>.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this Go’s <code>defer</code>?</dt>
+			<dd>
+				<p>
+					Close, with two differences.
+					Go’s runs at <em>function</em> exit; Blood’s runs at <strong>block</strong> exit, which is more precise.
+					And Go’s runs during a panic; Blood’s does <strong>not</strong> run on a trap.
+				</p>
+			</dd>
+			<dt>Is this Zig’s <code>defer</code>/<code>errdefer</code>?</dt>
+			<dd><p>Yes, essentially — that pairing is where the design comes from, and it works the same way.</p></dd>
+			<dt>Do I need <code>defer</code> for memory?</dt>
+			<dd>
+				<p>
+					No. Ordinary values are freed after their last use, automatically.
+					<code>defer</code> is for <em>resources</em> — file descriptors, locks, channels, shared handles — and for things the ownership system cannot see, like a pointer C is holding.
+				</p>
+			</dd>
+			<dt>Can I <code>defer</code> inside a <code>layer</code>?</dt>
+			<dd>
+				<p>
+					Yes, and that is how a stateful layer cleans up.
+					But the action must be a single direct non-generic call with no nested call arguments, and <code>provide</code> drops the layers in reverse construction order.
+				</p>
+			</dd>
+			<dt>What happens to defers when a task is cancelled?</dt>
+			<dd>
+				<p>
+					Cancellation is delivered as a failure, so defers unwind normally.
+					A <code>scope</code> waits for every task to finish, <em>including its cleanup</em> — that is the whole point of structured concurrency. (<a href="../exercise-23-structured-concurrency/">Exercise 23</a>.)
+				</p>
+				<p>
+					One caveat: peer waits in <code>std.sys.Net</code>/<code>Unix</code> stop on cancellation only <em>outside</em> a <code>defer</code>/<code>errdefer</code>.
+				</p>
+			</dd>
+			<dt>Can I get RAII-style destructors instead?</dt>
+			<dd>
+				<p>
+					No. Blood does not have destructors. The combination of <code>linear</code> types — which the compiler will not let you drop — and <code>defer</code> is the substitute, and it has the advantage of being visible in the code.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-15-failures/" rel="prev">← Exercise 15: Failures</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-17-services/" rel="next">Exercise 17: Services →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
