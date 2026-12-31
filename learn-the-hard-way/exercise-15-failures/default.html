@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 15: Failures — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="error handling" />
+<meta name="category" content="failures" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="traps" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 15</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 15: Failures</h1>
+			<p>
+				declared, recoverable failures — and traps, which are neither
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace fails
+
+@derive(Copy, Show)
+pub struct TooBig { n: u64 }
+
+@derive(Copy, Show)
+pub enum ParseError {
+    Empty
+    BadDigit { at: u64 }
+}
+
+pub fn checked(n: u64) -&gt; u64 fails { TooBig } {
+    if n &gt; 100 { fail TooBig { n } } else { n * 2 }
+}
+
+pub fn parse_small(s: str) -&gt; u64 fails { ParseError, TooBig } {
+    if s.is_empty() { fail .Empty }
+    let n = std.num.parse_u64(s) ?? fail ParseError.BadDigit { at: 0 }
+    checked(n)?
+}
+
+pub fn lenient(n: u64) -&gt; u64 {
+    let a = try { checked(n)? } catch { TooBig { .. } =&gt; 100 }
+    a + (checked(n) ?? 100)
+}
+
+pub fn main() -&gt; u8 needs { std.sys.Stdio } {
+    try {
+        let _ = checked(200)?
+        0
+    } catch {
+        e =&gt; { std.sys.Stdio.eprintln("app: $e"); 1 }
+    }
+}
+
+test "failing and catching" {
+    assert checked(5)? == 10
+    assert (checked(500) catch { TooBig { n } =&gt; n }) == 500
+    assert lenient(500) == 200
+    assert lenient(5) == 20
+}
+
+test "two error types" {
+    assert parse_small("5")? == 10
+    assert (try parse_small("")).is_err()
+    assert (try parse_small("999")).is_err()
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>Failure Versus Trap</h1>
+		<p>
+			Blood has two completely different things that can go wrong, and conflating them is the main source of confusion.
+		</p>
+		<dl>
+			<dt>A <strong>failure</strong> is declared, expected, and recoverable</dt>
+			<dd>
+				<p>
+					A file is missing. Input will not parse. A socket closed.
+					It appears in the signature’s <code>fails { … }</code> row, it propagates with <code>?</code>, you can <code>catch</code> it, and <code>defer</code> blocks run as it unwinds.
+				</p>
+			</dd>
+			<dt>A <strong>trap</strong> is a bug</dt>
+			<dd>
+				<p>
+					Integer overflow. Division by zero. An index out of bounds. A UTF-8 boundary violation. A failed <code>assert</code>, <code>requires</code> or <code>ensures</code>. Use-after-free.
+				</p>
+				<p>
+					A trap is <strong>not in any signature</strong>, <strong>cannot be caught</strong>, and <strong><code>defer</code> blocks do not run</strong>.
+					A test prints <code>blood trap: <var>code</var></code> and exits 1. A built program exits <strong>101</strong>.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			An <em>uncaught failure</em> is different again: a built program exits <strong>1</strong>, after printing <code>blood failure:</code>.
+			So the exit code tells you which kind you had: <strong>1 = failure, 101 = trap</strong>.
+		</p>
+	</section>
+	<section>
+		<h1>Declaring And Raising</h1>
+		<p>
+			An error type is any <code>struct</code> or <code>enum</code> that satisfies <code>Discard</code>. If it does not, you get <code>invalid_error_type</code>.
+			A <code>str</code> is <strong>not</strong> an error type.
+		</p>
+		<figure>
+			<pre><code>
+fn checked(n: u64) -&gt; u64 fails { TooBig } {
+    if n &gt; 100 { fail TooBig { n } } else { n * 2 }
+}
+			</code></pre>
+		</figure>
+		<p>
+			<code>fail</code> raises. When the <code>fails</code> row names exactly one type, you can use the short forms and let the type be inferred:
+		</p>
+		<figure>
+			<pre><code>
+fail .NotFound
+fail .Bad { code: 42 }
+fail .Bad(42)
+			</code></pre>
+		</figure>
+		<p>
+			A <code>fail</code> of something the row does not name is <code>unhandled_failure</code>.
+		</p>
+		<p>
+			Note the ordering rule once more: <code>-&gt; U</code> comes <strong>before</strong> <code>needs</code> and <code>fails</code>. Always.
+		</p>
+	</section>
+	<section>
+		<h1><code>?</code> And <code>??</code></h1>
+		<dl>
+			<dt><code>f()?</code></dt>
+			<dd>
+				<p>
+					Propagates. On a <code>Result&lt;T, E&gt;</code> inside a function that returns the same <code>Result</code>, it returns <code>.Err(e)</code> early;
+					otherwise it <em>raises</em> <code>e</code>, which requires a <code>fails { E }</code> row, a <code>try</code>, or a test.
+					On an <code>Option</code>, it returns <code>.None</code> early — and only inside an <code>Option</code>-returning function.
+				</p>
+			</dd>
+			<dt><code>f() ?? v</code></dt>
+			<dd><p>Turns any failure or <code>.None</code> into <code>v</code>. Right-associative.</p></dd>
+			<dt><code>try f()</code> / <code>try { … }</code></dt>
+			<dd><p>With no <code>catch</code>, turns <strong>one</strong> error type into a <code>Result&lt;T, E&gt;</code> value you can inspect.</p></dd>
+		</dl>
+	</section>
+	<section>
+		<h1><code>catch</code></h1>
+		<figure>
+			<pre><code>
+let a = try { checked(x)? } catch { TooBig { .. } =&gt; 100 }
+
+// postfix form, same line:
+let b = checked(x) catch { TooBig { n } =&gt; n }
+			</code></pre>
+		</figure>
+		<p>
+			The rules:
+		</p>
+		<ul>
+			<li>
+				A <code>catch</code> must <strong>cover every failure the body can raise</strong>, or end with <code>_ =&gt; ?</code> (re-propagate) or <code>_ =&gt; v</code> (default).
+			</li>
+			<li>
+				<code>|</code> joins alternative patterns — within one error type, or across distinct types, as long as the bindings match.
+			</li>
+			<li>
+				A trailing <code>e =&gt; …</code> catches what the earlier arms left.
+				If that is <em>one</em> type, <code>"$e"</code> prints it (via <code>Show</code>).
+				If it is several, <code>e</code> can <strong>only be re-raised</strong> (<code>fail e</code>) — so give each type its own arm when you want to read it.
+			</li>
+			<li>
+				Guards in <code>catch</code> arms are subject to the same purity rule as <code>match</code> guards: no assignment, mutation, <code>move</code>, <code>defer</code>, <code>fail</code>, or calls with <code>needs</code> (<code>invalid_pattern_guard</code>).
+			</li>
+			<li>
+				An arm that cannot possibly match is <code>unreachable_catch_arm</code>.
+			</li>
+		</ul>
+		<p>
+			The <strong>postfix</strong> form has a subtlety: <code>f(g()?) catch { … }</code> wraps the <em>whole</em> operand, so it also catches <code>g()</code>’s failure.
+			If you only want to catch <code>f</code>, bind the arguments first.
+		</p>
+	</section>
+	<section>
+		<h1>Blood Will Warn You For Swallowing Errors</h1>
+		<p>
+			Two lints exist specifically for this:
+		</p>
+		<dl>
+			<dt><code>SilentCatch</code></dt>
+			<dd><p>A catch-all that drops the failure.</p></dd>
+			<dt><code>EmptyCatchSwallow</code></dt>
+			<dd><p>An arm returning <code>()</code> or <code>""</code>.</p></dd>
+		</dl>
+		<p>
+			The idiomatic pattern is to name the error types you actually expect and re-propagate the rest:
+		</p>
+		<figure>
+			<pre><code>
+catch {
+    std.sys.IoError { kind: .NotFound, .. } =&gt; default_config(),
+    _ =&gt; ?,
+}
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>A <code>main</code> That Says Something Useful</h1>
+		<p>
+			An uncaught failure from <code>main</code> prints <code>blood failure:</code> and exits 1. Nobody wants that.
+			The idiom is a <code>try</code> that ends in a real message and an exit code:
+		</p>
+		<figure>
+			<pre><code>
+pub fn main() -&gt; u8 needs { std.sys.Stdio } {
+    try {
+        run()?
+        0
+    } catch {
+        e =&gt; { std.sys.Stdio.eprintln("app: $e"); 1 }
+    }
+}
+			</code></pre>
+		</figure>
+		<p>
+			One security note: there was an advisory about exactly this.
+			When <code>main</code> fails, Blood <em>printed private fields and <code>std.Redacted</code> values</em> (GHSA-fpr7-g92f-9774, fixed in 0.0.24).
+			Catching and formatting the error yourself is not just politeness.
+		</p>
+	</section>
+	<section>
+		<h1>Useful Error Kinds From <code>std.sys</code></h1>
+		<p>
+			When you handle I/O errors, match the typed kind rather than raw error numbers:
+		</p>
+		<figure>
+			<pre><code>
+catch {
+    std.sys.IoError { path, kind } if kind is .BrokenPipe =&gt; 0,
+    std.sys.IoError { path, kind } if kind is .WouldBlock =&gt; retry(),
+    std.sys.IoError { path, kind } =&gt; { report(path); 1 },
+}
+			</code></pre>
+		</figure>
+		<p>
+			<code>std.sys.io_of(EPIPE, …)</code> maps to <code>IoKind.BrokenPipe</code>, and <code>EAGAIN</code> (and Winsock’s <code>WSAEWOULDBLOCK</code>) to <code>IoKind.WouldBlock</code>.
+			Writing <code>IoKind.Other { code: std.os.EPIPE }</code> is listed under “Avoid.”
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Remove <code>fails { TooBig }</code> from <code>checked</code> but keep the <code>fail</code>. Read <code>unhandled_failure</code>.</li>
+			<li>Remove the <code>TooBig</code> arm from the <code>catch</code> in <code>lenient</code>. Read the error, then fix it with <code>_ =&gt; ?</code>, then with <code>_ =&gt; 0</code>.</li>
+			<li>Add a <code>catch</code> arm for an error type the body cannot raise. Read <code>unreachable_catch_arm</code>.</li>
+			<li>Try <code>fails { str }</code>. Read <code>invalid_error_type</code>.</li>
+			<li>Write a trailing <code>e =&gt; "$e"</code> arm over <em>two</em> error types. Read why it will not let you print.</li>
+			<li>Compare a <strong>failure</strong> and a <strong>trap</strong>: write a function that fails on <code>n &gt; 100</code> and another that does <code>n / 0</code>. Call each from a test, and note what you can and cannot catch.</li>
+			<li>Build both as binaries and check the exit codes with <code>echo $?</code>. You should see 1 and 101.</li>
+			<li>Write <code>f(g()?) catch { … }</code> with both <code>f</code> and <code>g</code> able to fail. Confirm it catches both. Then bind <code>g()</code>’s result first and confirm it catches only <code>f</code>.</li>
+			<li>Write a <code>catch</code> arm with a guard that calls something with a <code>needs</code> row. Read <code>invalid_pattern_guard</code>.</li>
+			<li>Use <code>|</code> to join two variants of one error enum in a single arm.</li>
+			<li>Write a catch-all that returns <code>()</code> and run <code>blood lint</code>. Find <code>EmptyCatchSwallow</code>.</li>
+			<li>Make <code>main</code> fail without catching, run the binary, and look at the <code>blood failure:</code> output. Then add the <code>try</code>/<code>catch</code> and compare.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Is this exceptions or is this <code>Result</code>?</dt>
+			<dd>
+				<p>
+					Both, depending on where you stand.
+					The <em>declaration</em> is like a checked exception: a row in the signature, enforced by the compiler, propagated by <code>?</code>.
+					The <em>value</em> is like a <code>Result</code>: <code>try f()</code> hands you one, and you can store it, inspect it and pass it around.
+				</p>
+				<p>
+					What it is not is unchecked exceptions. Nothing can fail without saying so.
+				</p>
+			</dd>
+			<dt>Why can’t I catch a trap?</dt>
+			<dd>
+				<p>
+					Because a trap means an invariant you believed is false, and Blood’s position is that continuing from there is worse than stopping.
+					Overflow, bounds and division checks are on in <em>both</em> dev and release builds for the same reason.
+				</p>
+			</dd>
+			<dt>Do tests need a <code>fails</code> row?</dt>
+			<dd><p>No. Tests infer theirs, which is why <code>assert checked(5)? == 10</code> works directly.</p></dd>
+			<dt>What is <code>NotFound</code>?</dt>
+			<dd>
+				<p>
+					A <code>@prelude</code> error type, used throughout <code>std</code> — <code>Vec.get</code>, <code>Vec.pop</code>, <code>Map.get</code>, <code>str.find</code>, <code>std.path.parent</code> all fail with it.
+					Reuse it rather than inventing your own <code>MyThingNotFound</code>.
+				</p>
+			</dd>
+			<dt>How do I add context to an error as it propagates?</dt>
+			<dd>
+				<p>
+					Catch it and raise your own type carrying the original’s information. There is no automatic chaining.
+					The naming guide also tells you not to suffix types with <code>Err</code> — <code>blood lint</code> will flag it.
+				</p>
+			</dd>
+			<dt>Can a <code>defer</code> action fail?</dt>
+			<dd>
+				<p>
+					<code>defer close(move fd)?</code> propagates on a normal exit. During unwinding from an existing failure, the original failure wins.
+					<code>errdefer</code> runs only on failure and <strong>cannot</strong> fail. That is <a href="../exercise-16-defer-and-errdefer/">Exercise 16</a>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-14-option-and-default/" rel="prev">← Exercise 14: <code>Option</code> and <code>??</code></a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-16-defer-and-errdefer/" rel="next">Exercise 16: <code>defer</code> and <code>errdefer</code> →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
