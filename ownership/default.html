@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Ownership and Memory in the Blood Programming Language</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="borrowing" />
+<meta name="category" content="memory" />
+<meta name="category" content="ownership" />
+<meta name="category" content="programming-language" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../">Blood</a></li>
+		<li><a href="./" aria-current="page">Ownership</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Ownership and Memory in Blood</h1>
+			<p>
+				one writer or many readers — without a single lifetime annotation
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		<a href="../">Blood</a> checks memory the way <strong>Rust</strong> does — one writer or many readers, enforced at compile time, no garbage collector — but it does not make you write <code>&lt;'a&gt;</code> anywhere.
+		There is no lifetime syntax in the language at all.
+	</p>
+	<p>
+		That is the single change most people notice first, so it is worth being precise about what replaced the annotations, and what did <em>not</em> change.
+	</p>
+	<section>
+		<h1>Origins</h1>
+		<p>
+			A <dfn>place</dfn> is a local variable, or a path into one — <code>v</code>, <code>v[3]</code>, <code>rows[i].name</code>.
+			When you take a view of a place, the checker records where that view came from.
+			Those recorded sources are its <dfn>origins</dfn>.
+		</p>
+		<p>
+			In Rust you write the relationship down and the compiler checks your arithmetic.
+			In Blood the compiler works the relationship out.
+			A function that returns a view of one of its parameters needs no signature change:
+		</p>
+		<figure>
+			<pre><code>fn first_word(s: str) -&gt; view str {
+	let i = s.find(" ") ?? s.len()
+	s[0..i]
+}</code></pre>
+		</figure>
+		<p>
+			A slice <code>s[a..b]</code> is a view too — even when the thing sliced is a <code>str</code>.
+			The returned view carries the origins of everything it was built from, and a local cannot escape the block that owns it (<code>view_escapes</code>).
+		</p>
+		<p>
+			When a return value draws on several sources, <code>from { a, b }</code> sets the ceiling explicitly.
+			That is as close as Blood gets to a lifetime annotation, and you reach for it rarely.
+		</p>
+	</section>
+	<section>
+		<h1>Three Words Worth Learning</h1>
+		<dl>
+			<dt><strong>Owner</strong></dt>
+			<dd>
+				The value responsible for freeing the storage.
+				<code>.clone()</code> duplicates an owner into independent storage.
+			</dd>
+			<dt><strong>View</strong></dt>
+			<dd>
+				A read-only borrow.
+				<code>view str</code> and <code>[T]</code> borrow somebody else’s storage; a plain <code>str</code> owns its own, and <code>-&gt; view str</code> lends.
+			</dd>
+			<dt><strong>Holder</strong></dt>
+			<dd>
+				Whatever is holding a view — a local, a <code>view T</code> field, a <code>Vec&lt;view T&gt;</code>, a return value.
+				The loan ends at the holder’s <em>last use</em>, not at the end of the block.
+			</dd>
+		</dl>
+		<p>
+			<code>.to_owned()</code> turns a <code>view str</code> or <code>view T</code> into an owner; a slice uses <code>.to_vec()</code>.
+			So if you want to keep text in a field or a <code>Vec&lt;str&gt;</code>, you write <code>s[a..b].clone()</code> rather than storing the slice.
+		</p>
+	</section>
+	<section>
+		<h1>Three Modes, Written Twice</h1>
+		<p>
+			Every parameter is a read borrow unless it says otherwise:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Parameter</th><th>Meaning</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>x: T</code></td><td>read borrow</td></tr>
+					<tr><td><code>mut x: T</code></td><td>exclusive borrow; may write</td></tr>
+					<tr><td><code>move x: T</code></td><td>takes ownership</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			The part that surprises people coming from Rust is that <strong>the mode is written at the call site too</strong>:
+		</p>
+		<figure>
+			<pre><code>fn bump(mut n: u64) { n = n + 1 }
+
+bump(mut count)        // the `mut` is required here as well
+consume(move handle)   // and so is the `move`</code></pre>
+		</figure>
+		<p>
+			A dot call supplies the receiver’s <code>mut</code> itself, so you write <code>v.push(x)</code> and not <code>v.push(mut x)</code>.
+		</p>
+		<p>
+			This is a deliberate readability trade: you can see what a call does to its arguments without looking up the signature.
+			It also means a mode change in a signature breaks every call site, loudly, which is the point.
+		</p>
+		<p>
+			Write to a read parameter and you get <code>cannot_mutate_immutable_borrow</code>.
+			Move out of one and you get <code>moved_read_param</code>.
+		</p>
+	</section>
+	<section>
+		<h1>How A Type Declares Its Ownership</h1>
+		<p>
+			A type’s ownership is declared <em>once</em>, on the type, and there are exactly three choices.
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Mode</th><th>How you write it</th><th>Rule</th></tr>
+				</thead>
+				<tbody>
+					<tr><td>Copy</td><td><code>@derive(Copy)</code></td><td>copies bitwise; duplicate freely</td></tr>
+					<tr><td>Affine</td><td><em>the default</em></td><td>move it, or <code>.clone()</code> it</td></tr>
+					<tr><td>Linear</td><td><code>linear struct</code> / <code>linear enum</code></td><td>must be consumed exactly once</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			Affine is the default and covers nearly everything.
+			Linear is the interesting one, and it has <a href="../linear-types/">a page of its own</a>.
+		</p>
+		<p>
+			One wrinkle worth knowing early: <code>Clone</code> is <em>not</em> something you derive.
+			Putting it in <code>@derive(...)</code> is refused (<code>derive_attr</code>), and writing <code>impl std.Clone</code> by hand is refused too (<code>unsupported_type</code>).
+			<code>.clone()</code> is built in, and whether a type is cloneable is decided structurally from its parts.
+		</p>
+	</section>
+	<section>
+		<h1>Zero-RC Buffers</h1>
+		<p>
+			Blood’s values have no hidden reference counts and no copy-on-write.
+			What you see in a struct is what is in memory.
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Type</th><th>Size on a 64-bit host</th><th>Notes</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>buf&lt;T&gt;</code></td><td>24 bytes</td><td><code>{ ptr, len, cap }</code>; <code>Vec</code> wraps one</td></tr>
+					<tr><td><code>str</code></td><td>24 bytes</td><td>up to 23 bytes stored inline</td></tr>
+					<tr><td><code>Box&lt;T&gt;</code></td><td>8 bytes</td><td></td></tr>
+					<tr><td><code>Map</code></td><td>five buffers</td><td>plus a growth counter</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			Heap storage has exactly one owner, and a deep clone makes independent storage.
+			Atomics appear only where you asked for sharing: <code>Shared&lt;T&gt;</code>, <code>Channel&lt;T&gt;</code>, <code>Sink&lt;T&gt;</code>, <code>std.sys.Waker</code>.
+			Recursive enum cells are headerless and uniquely owned, and are deep-copied on <code>.clone()</code>.
+		</p>
+		<p>
+			A detail that matters when you are reading someone else’s code: <code>v[i]</code>, <code>v[i].field</code>, <code>for x in v</code> and <code>Map.get_view</code> all produce <em>views</em> that last until their last use — never owners.
+			<code>Map.get</code> and <code>Vec.get</code> clone; <code>get_view</code> borrows.
+			That single naming distinction is doing a lot of work.
+		</p>
+	</section>
+	<section>
+		<h1>The Clone Ladder</h1>
+		<p>
+			The official advice, in order — try each rung before the next:
+		</p>
+		<ol>
+			<li><strong>Borrow.</strong> <code>view</code>, <code>get_view</code>, <code>get_view_str</code>, <code>view_of</code>, <code>view_of_mut</code>.</li>
+			<li><strong><code>move</code> into a single-caller sink.</strong></li>
+			<li><strong>Copy only what you must.</strong> <code>.to_owned()</code> / <code>.to_vec()</code> own what a view shows; <code>.clone()</code> duplicates an owner.</li>
+		</ol>
+		<p>
+			The naming convention is consistent enough to rely on:
+		</p>
+		<figure>
+			<table>
+				<thead>
+					<tr><th>Prefix</th><th>What it does</th></tr>
+				</thead>
+				<tbody>
+					<tr><td><code>as_*</code></td><td>borrows</td></tr>
+					<tr><td><code>to_*</code></td><td>copies</td></tr>
+					<tr><td><code>into_*</code></td><td>consumes</td></tr>
+					<tr><td><code>from_*</code></td><td>constructs</td></tr>
+				</tbody>
+			</table>
+		</figure>
+		<p>
+			Copy only when you genuinely need two owners.
+			A local’s last use moves it for free, so the common case costs nothing.
+		</p>
+	</section>
+	<section>
+		<h1>The Rules That Bite</h1>
+		<p>
+			The ownership guide lists fourteen refusal rules.
+			These are the ones that catch people:
+		</p>
+		<dl>
+			<dt>A live view blocks writes to its place — but sibling fields stay writable</dt>
+			<dd>
+				<code>live_view</code>.
+				<code>rows[i].n = ..</code> writes in place; <code>let r = rows[i]</code> takes a view and will block that write until <code>r</code> is done with.
+			</dd>
+			<dt><code>move s</code> is gone until reassigned</dt>
+			<dd>
+				<code>use_after_move</code>.
+				A single field can move out on its own, but you must refill it before using the whole struct again.
+			</dd>
+			<dt>A <code>mut</code> call conflicts only with the places the callee actually changes</dt>
+			<dd>
+				This is narrower than Rust’s rule, and it is why <code>v.push(v.len())</code> is legal: direct argument-zero <code>mut</code> arguments evaluate first, and the rest reserve (<code>call_aliases</code>, <code>aliased_call_arguments</code>).
+			</dd>
+			<dt>Elements copy out, they never move out</dt>
+			<dd>
+				<code>move_from_index</code>.
+				Plain bits move.
+			</dd>
+			<dt>Building a temporary can move something you did not expect</dt>
+			<dd>
+				Even when <code>total</code> takes <code>[T]</code>, calling <code>total([r])</code> <em>moves</em> a non-<code>Copy</code> <code>r</code>, because <code>[r]</code> builds an owned <code>[T; 1]</code> temporary before borrowing it.
+			</dd>
+			<dt>Closures are second class</dt>
+			<dd>
+				<code>second_class_closure</code>.
+				A capturing closure goes straight into a call (<code>T -&gt; R</code>).
+				Only non-capturing functions and other closures can be <em>stored</em>, as <code>fn(T) -&gt; R</code>.
+			</dd>
+			<dt><code>Vec&lt;view str&gt;</code> is fine; <code>Vec&lt;str&gt;</code> never views</dt>
+			<dd>
+				This is what makes <code>std.text.split_views</code> allocation-free.
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>What This Buys, And What It Costs</h1>
+		<p>
+			The buy is real: the great majority of Rust’s lifetime annotations exist to tell the compiler something it could in principle work out, and Blood works it out.
+			Signatures stay short, and refactoring does not cascade through <code>&lt;'a&gt;</code> parameters.
+		</p>
+		<p>
+			The costs are worth stating plainly.
+			Inference means that when the checker refuses, the explanation is a diagnostic code and a span rather than a signature you can read — you cannot point at the annotation that is wrong, because there isn’t one.
+			Writing the mode at every call site is more typing than Rust asks for.
+			And the whole thing is young: as of <time datetime="2026-12-30">December 2026</time> Blood is <a href="../">early pre-alpha</a>, and the project has already published high-severity advisories for use-after-free reachable from <em>safe</em> code.
+			A checker of this kind is only as good as its soundness, and Blood’s has not had the years of adversarial attention that Rust’s has.
+		</p>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/ownership.md</code>.</li>
+			<li><code>anomalyco/blood</code>: <code>skills/blood/references/language.md</code>, §“Values and ownership (Zero-RC)”.</li>
+			<li><code>anomalyco/blood</code>: <code>docs/guide/traps.md</code>, <code>skills/blood/references/traps.md</code>.</li>
+			<li>In the compiler itself: <code>blood guide ownership</code>, <code>blood guide language</code>.</li>
+		</ul>
+	</section>
+	<section>
+		<h1>See Also</h1>
+		<ul>
+			<li><a href="../">Blood</a> (the guide)</li>
+			<li><a href="../linear-types/">Linear Types in Blood</a></li>
+			<li><a href="../effects/">Typed Effects in Blood</a></li>
+			<li><a href="../learn-the-hard-way/exercise-10-mut-and-move/">Exercise 10: <code>mut</code> and <code>move</code></a></li>
+			<li><a href="../learn-the-hard-way/exercise-11-ownership-without-lifetimes/">Exercise 11: Ownership Without Lifetimes</a></li>
+			<li><a href="../learn-the-hard-way/exercise-12-views-and-slices/">Exercise 12: Views and Slices</a></li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../author.html"></include>
+		<include src="../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
