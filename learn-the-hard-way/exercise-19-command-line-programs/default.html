@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 19: Command-Line Programs — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="argv" />
+<meta name="category" content="blood" />
+<meta name="category" content="cli" />
+<meta name="category" content="command line" />
+<meta name="category" content="learn the hard way" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 19</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 19: Command-Line Programs</h1>
+			<p>
+				<code>@derive(cli.Command)</code>, exit codes, and a <code>main</code> that is three lines
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace app
+
+/// `greet [-n N] NAME...`: greet each name `n` times (default once).
+@derive(cli.Command)
+pub struct Greet {
+    @cli.Command(short: "n", help: "How many times to greet", default: "1")
+    count: u64,
+    @cli.Command(positional: true, help: "Who to greet")
+    names: Vec&lt;str&gt;,
+}
+
+/// Greets every name in `g`.
+pub fn greet(g: Greet) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for name in g.names {
+        for _ in 0..g.count {
+            std.sys.Stdio.write_out("hello, $name\n")?
+        }
+    }
+}
+
+/// The program entry: parse argv, greet, or report usage.
+pub fn main() -&gt; u8 needs { std.sys.Env, std.sys.Stdio } {
+    try {
+        let g = cli.parse&lt;Greet&gt;(std.os.args())?
+        greet(g)?
+        0
+    } catch {
+        std.sys.IoError { .. } =&gt; 1,
+        u =&gt; cli.report(u),
+    }
+}
+
+test "parses count and names" {
+    let parsed = cli.parse&lt;Greet&gt;(["-n", "2", "ana", "bob"])?
+    assert parsed.count == 2
+    assert parsed.names.len() == 2
+    assert parsed.names[0] == "ana"
+}
+
+test "greets each name" {
+    provide { std.sys.Stdio.Capture } {
+        greet(Greet { count: 2, names: ["ana"] })?
+        assert std.sys.Stdio.Capture.stdout_text()? == "hello, ana\nhello, ana\n"
+    }
+}
+		</code></pre>
+	</figure>
+	<p>
+		Build and run it:
+	</p>
+	<figure>
+		<pre><code>
+blood run -- -n 2 ada grace
+blood run -- --help
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The Shape Of A Blood Command-Line Program</h1>
+		<p>
+			Four pieces, and the structure is worth copying:
+		</p>
+		<ol>
+			<li>
+				A <strong>struct</strong> describing the arguments, with <code>@derive(cli.Command)</code>.
+				Field attributes supply short flags, help text and defaults.
+			</li>
+			<li>
+				A <strong>function doing the work</strong>, taking that struct. It declares its services and failures and knows nothing about <code>argv</code>.
+			</li>
+			<li>
+				A <strong><code>main</code> returning <code>u8</code></strong>, which parses, calls, and converts failures to exit codes.
+			</li>
+			<li>
+				<strong>Tests</strong> for both halves: <code>cli.parse</code> on a literal argument list, and the work function under <code>std.sys.Stdio.Capture</code>.
+			</li>
+		</ol>
+		<p>
+			Notice that the test for parsing never builds a process, and the test for behaviour never writes to a terminal.
+			That falls out of <a href="../exercise-17-services/">Exercise 17</a>.
+		</p>
+	</section>
+	<section>
+		<h1>Argument Zero</h1>
+		<p>
+			<strong><code>std.os.args()[0]</code> is the first <em>argument</em>, not the program name.</strong>
+		</p>
+		<p>
+			This differs from C, Go, Rust, Python and almost everything else, and it is listed explicitly in Blood’s idiom table: write <code>std.os.args()[0]</code>, not <code>std.os.args()[1]</code>.
+		</p>
+		<p>
+			<code>std.os.args()</code> needs <code>std.sys.Env</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Exit Codes</h1>
+		<figure>
+			<pre><code>
+pub fn main() -&gt; u8 { … }
+			</code></pre>
+		</figure>
+		<p>
+			Return the status. Do <strong>not</strong> call <code>std.os.exit(1)</code> — that is an <abbr title="Foreign Function Interface">FFI</abbr> call and the idiom table says so.
+		</p>
+		<p>
+			The conventions in Blood’s own tooling:
+		</p>
+		<dl>
+			<dt><code>0</code></dt><dd><p>Success.</p></dd>
+			<dt><code>1</code></dt><dd><p>A failure you handled and reported.</p></dd>
+			<dt><code>2</code></dt><dd><p>Usage error, or “nothing matched”. <code>blood test</code> uses this when zero tests were selected.</p></dd>
+			<dt><code>101</code></dt><dd><p>A trap. You do not choose this one.</p></dd>
+		</dl>
+		<p>
+			<code>cli.report(u)</code> prints usage and returns the right code, which is why the <code>catch</code> above ends with <code>u =&gt; cli.report(u)</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Broken Pipes</h1>
+		<p>
+			Any program that writes to stdout will eventually be run as <code>yourtool | head -1</code>.
+			When <code>head</code> exits, your next write fails with <code>BrokenPipe</code> — and that is <em>not an error</em>. It means the reader got what it wanted.
+		</p>
+		<figure>
+			<pre><code>
+catch {
+    std.sys.IoError { kind, .. } if kind is .BrokenPipe =&gt; 0,
+    e =&gt; { std.sys.Stdio.eprintln("greet: $e"); 1 },
+}
+			</code></pre>
+		</figure>
+		<p>
+			There is also <code>std.sys.Stdio.write_out_or_broken_pipe</code>, and <code>std.sys.Stdio.BrokenPipe</code> as a test layer so you can prove you handle it.
+		</p>
+		<p>
+			(From 0.0.28, <code>cli.report</code> itself returns exit code <code>1</code> on stdout write errors <em>other than</em> <code>BrokenPipe</code> — the distinction is taken seriously.)
+		</p>
+	</section>
+	<section>
+		<h1>Non-UTF-8 Arguments</h1>
+		<p>
+			On POSIX, a filename is a sequence of bytes and need not be valid UTF-8.
+			A tool that takes filenames must cope, or it will break on exactly the files people care about.
+		</p>
+		<p>
+			In a derived CLI, only <code>std.path.OsPath</code> and <code>cli.RawOperand</code> slots keep raw POSIX bytes.
+			Everything else fails closed on ill-formed UTF-8 — which is the safe default, and the wrong behaviour for a file tool.
+		</p>
+		<figure>
+			<pre><code>
+cli.parse_bytes&lt;T&gt;(std.os.args_bytes())
+cli.matches_bytes(spec, args)
+			</code></pre>
+		</figure>
+		<p>
+			On a hand-built <code>cli.Spec</code>, opt in with <code>cli.ArgOptions { raw_bytes: true }</code> or <code>raw_pair_value: true</code>.
+			The idiom table is explicit that you should use these rather than scanning raw <code>argv</code> yourself.
+		</p>
+	</section>
+	<section>
+		<h1>Other <code>cli</code> Pieces</h1>
+		<figure>
+			<pre><code>
+cli.parse&lt;T&gt;(args)
+cli.parse_versioned(...)              // adds --version
+cli.report(usage) -&gt; u8
+cli.ArgRole
+cli.ArgOptions { last_wins: true, raw_bytes: true, ... }
+@cli.Command(arity: 2)                // a flag taking a (str, str) pair
+std.io.StdoutWriter                   // buffered output
+			</code></pre>
+		</figure>
+		<p>
+			Use <code>std.io.StdoutWriter</code> rather than unbuffered writes when you emit many lines. It is in the idiom table for a reason.
+		</p>
+	</section>
+	<section>
+		<h1>Shipping It</h1>
+		<figure>
+			<pre><code>
+blood build app.main -o ./greet
+blood build app.main -o ./greet --target x86_64-unknown-linux-gnu
+blood build app.main -o ./greet.wasm --target wasm32-wasip1
+		</code></pre>
+		</figure>
+		<p>
+			One static binary. <code>docs/targets.md</code> in the repository lists every <code>--target</code> value.
+		</p>
+		<p>
+			A packaging note: <code>entry:</code> in <code>package.blood</code> names the default program, and every other <code>pub fn main()</code> is still a program you can name explicitly.
+			A single workspace can ship a dozen tools.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+2 tests, 2 passed
+
+$ blood run -- -n 2 ada grace
+hello, ada
+hello, ada
+hello, grace
+hello, grace
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Run it with <code>--help</code>. The derive generated that. Now change a <code>help:</code> string and run it again.</li>
+			<li>Run it with no arguments. Then with a bad flag. Then with <code>-n notanumber</code>. Read each message.</li>
+			<li>Change <code>count</code>’s default to <code>"3"</code> and confirm it takes effect.</li>
+			<li>Add a <code>bool</code> flag with <code>@cli.Command(short: "q", help: "Be quiet")</code> and use it.</li>
+			<li>Write <code>std.os.args()[1]</code> instead of <code>[0]</code> and work out what you actually got.</li>
+			<li>Build the binary and run <code>./greet ada | head -1</code>. Does it report an error? Fix it with a <code>BrokenPipe</code> arm.</li>
+			<li>Test the fix with <code>provide { std.sys.Stdio.BrokenPipe }</code>.</li>
+			<li>Make <code>main</code> return <code>2</code> for a usage error and <code>1</code> for an I/O error, and check both with <code>echo $?</code>.</li>
+			<li>Change <code>names</code> to <code>Vec&lt;std.path.OsPath&gt;</code> and confirm it accepts a filename that is not valid UTF-8.</li>
+			<li>Replace the direct <code>write_out</code> calls with a <code>std.io.StdoutWriter</code> and compare timing on ten thousand names with <code>blood bench</code>.</li>
+			<li>Add <code>cli.parse_versioned</code> and a <code>version</code> field in <code>package.blood</code>, then run <code>--version</code>.</li>
+			<li>Add a second <code>pub fn main()</code> in another namespace and run it with <code>blood run app.other.main</code>.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Do I have to use <code>@derive(cli.Command)</code>?</dt>
+			<dd>
+				<p>
+					No — you can build a <code>cli.Spec</code> by hand, which is what you do when you need subcommands or unusual parsing.
+					But the derive handles flags, short names, defaults, positionals, arity, usage text and <code>--help</code> from one struct, and it is hard to beat.
+				</p>
+			</dd>
+			<dt>How do I do subcommands?</dt>
+			<dd>
+				<p>
+					An enum of command structs, dispatched after parsing the first operand, or a hand-built <code>cli.Spec</code>.
+					<code>blood</code> itself is a large subcommand tool written in Blood — <code>apps/</code> in the repository is worth reading.
+				</p>
+			</dd>
+			<dt>Why does <code>main</code> declare <code>needs { std.sys.Env, std.sys.Stdio }</code> and not provide them?</dt>
+			<dd>
+				<p>
+					Because <code>main</code> is a <em>root</em> and gets the real system layers automatically.
+					You only write <code>provide</code> in <code>main</code> when you want something other than the default — a particular crypto backend, a thread pool, an arena.
+				</p>
+			</dd>
+			<dt>How do I read environment variables?</dt>
+			<dd>
+				<p>
+					<code>std.sys.Env.var(name) -&gt; Option&lt;str&gt;</code>, needing <code>std.sys.Env</code>.
+					In tests, <code>std.sys.Env.Test</code> with <code>Env.TestControl</code>. For configuration files plus dotenv, there is a <code>config</code> package.
+				</p>
+			</dd>
+			<dt>How do I run another program?</dt>
+			<dd>
+				<p>
+					<code>std.sys.Process.run(std.sys.command("ls"))</code>, needing <code>std.sys.Process</code>, failing with <code>std.sys.IoError</code> or <code>std.sys.Nonzero</code>.
+					<code>std.sys.spawn_io</code> starts one without waiting.
+				</p>
+			</dd>
+			<dt>Can I read stdin <em>and</em> take a filename?</dt>
+			<dd>
+				<p>
+					Yes, and the pattern is in Blood’s own <code>guide std</code> card: if there is an argument, read that file; otherwise
+					<code>std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?</code>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-18-files/" rel="prev">← Exercise 18: Files and the Outside World</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-20-derives/" rel="next">Exercise 20: Derives →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
