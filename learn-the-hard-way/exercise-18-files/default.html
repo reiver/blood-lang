@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 18: Files and the Outside World — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="files" />
+<meta name="category" content="filesystem" />
+<meta name="category" content="io" />
+<meta name="category" content="learn the hard way" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 18</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 18: Files and the Outside World</h1>
+			<p>
+				<code>std.sys.Fs</code> for real, <code>MemFs</code> and <code>SimFs</code> for tests
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace files
+
+pub fn word_count(path: str) -&gt; u64
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed }
+{
+    let text = std.sys.Fs.read_text(path)?
+    let n: u64 = 0
+    for line in text.lines() {
+        for word in line.split(" ") {
+            if !word.is_empty() { n += 1 }
+        }
+    }
+    n
+}
+
+pub fn copy_safely(from: str, to: str) -&gt; ()
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let data = std.sys.Fs.read(from)?
+    std.sys.Fs.write_atomic(to, data)?
+}
+
+pub fn main() -&gt; u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let args = std.os.args()
+        let path = if args.len() &gt; 0 { args[0] } else { fail std.Malformed { at: 0 } }
+        std.sys.Stdio.write_out("${word_count(path)?}\n")?
+        0
+    } catch {
+        e =&gt; { std.sys.Stdio.eprintln("wc: $e"); 1 }
+    }
+}
+
+test "counting words in memory" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/a.txt", "one two\nthree\n")?
+        assert word_count("/a.txt")? == 3
+    }
+}
+
+test "a missing file fails" {
+    provide { std.sys.MemFs } {
+        assert (try word_count("/nope.txt")).is_err()
+    }
+}
+
+test "copy is atomic" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/src", "hello")?
+        copy_safely("/src", "/dst")?
+        assert std.sys.Fs.read_text("/dst")? == "hello"
+    }
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>The <code>std.sys.Fs</code> Surface</h1>
+		<p>
+			Everything here needs <code>std.sys.Fs</code> and fails with <code>std.sys.IoError</code>:
+		</p>
+		<figure>
+			<pre><code>
+read_text(path) -&gt; str            // also fails Malformed on non-UTF-8
+read(path) -&gt; Vec&lt;u8&gt;
+write(path, data)
+std.sys.write_text(path, text)
+write_atomic(path, data)          // write to a temp file, then rename
+read_into(path, mut bytes)        // appends; clear() first to replace
+list(path) -&gt; Vec&lt;std.sys.DirEntry&gt;
+exists(path) -&gt; bool
+make_dir_all(path)
+open(path, std.sys.OpenHow) -&gt; std.os.Fd
+close(move fd)  close_quiet(move fd)
+mmap_ro_os(...)  mmap_ro_fd(...)  -&gt; std.ReadMap
+			</code></pre>
+		</figure>
+		<p>
+			Two to notice:
+		</p>
+		<ul>
+			<li>
+				<strong><code>write_atomic</code></strong> writes to a temporary file and renames.
+				If your program dies halfway through, the destination is either the old contents or the new ones, never a half-written mess.
+				Use it by default; use <code>write</code> when you have a reason.
+			</li>
+			<li>
+				<strong><code>read_text</code> fails on non-UTF-8 input</strong>, with <code>std.Malformed</code>.
+				If a file might not be text, use <code>read</code> and then <code>std.text.from_utf8_lossy</code>, or work in bytes.
+			</li>
+		</ul>
+		<p>
+			<code>std.os.Fd</code> and <code>std.os.DirFd</code> are <strong><code>linear</code></strong> — the compiler will not let you drop one without closing it.
+			That is <a href="../exercise-25-linear-types/">Exercise 25</a>, and it is why <code>defer std.sys.Fs.close_quiet(move fd)</code> appears right under every <code>open</code>.
+		</p>
+	</section>
+	<section>
+		<h1>Paths</h1>
+		<figure>
+			<pre><code>
+std.path.join(dir, name)
+std.path.parent(p) fails NotFound
+std.path.normalize(p)
+std.path.relative(base, p)
+std.path.resolve(p)               // follows symlinks; needs { std.sys.Fs }
+std.path.OsPath.from_str(s)
+			</code></pre>
+		</figure>
+		<p>
+			<strong>Do not build paths with interpolation.</strong>
+			<code>"$dir/$name"</code> is listed under “Avoid” and <code>std.path.join(dir, name)</code> is the replacement.
+		</p>
+		<p>
+			<code>std.path.OsPath</code> exists because POSIX paths are <em>bytes</em>, not necessarily valid UTF-8.
+			If your tool must handle arbitrary filenames, use <code>OsPath</code> and <code>cli.RawOperand</code> rather than scanning <code>argv</code> yourself.
+		</p>
+	</section>
+	<section>
+		<h1>Standard I/O</h1>
+		<figure>
+			<pre><code>
+std.sys.Stdio.write_out(bytes)         // raw, no newline
+std.sys.Stdio.write_err_bytes(bytes)
+std.sys.Stdio.eprintln(text)
+std.sys.Stdio.read_in(mut bytes) -&gt; u64        // 0 means EOF
+std.sys.Stdio.read_all_bytes(cap) -&gt; Bytes     // caps at `cap`
+std.sys.Stdio.write_out_or_broken_pipe(...)
+			</code></pre>
+		</figure>
+		<p>
+			Use these, not <code>std.os.print</code> — that one goes through <abbr title="Foreign Function Interface">FFI</abbr> and needs <code>std.os.Libc</code>.
+		</p>
+		<p>
+			A command-line program that writes to a pipe <em>will</em> see <code>BrokenPipe</code> when the reader exits early (think <code>yourtool | head</code>), and that is not an error worth reporting.
+			Match <code>kind is .BrokenPipe</code> and exit quietly.
+		</p>
+	</section>
+	<section>
+		<h1>Four Ways To Test File Code</h1>
+		<dl>
+			<dt><code>provide { std.sys.MemFs }</code></dt>
+			<dd>
+				<p>
+					An in-memory file system. Fast, isolated, no cleanup.
+					This should be your default.
+				</p>
+			</dd>
+			<dt><code>provide { std.sys.Fs.Empty }</code></dt>
+			<dd><p>Nothing exists. Good for testing the not-found path.</p></dd>
+			<dt><code>provide { std.sim.SimDisk, std.sys.SimFs }</code></dt>
+			<dd>
+				<p>
+					A <em>simulated</em> disk with injectable faults:
+				</p>
+				<figure>
+					<pre><code>
+std.sim.Disk.faults(.{ eio_at: 2, space: 0 })
+					</code></pre>
+				</figure>
+				<p>
+					This lets you write the test nobody usually writes: <em>“the second write fails with an I/O error, and the original file still contains the old data.”</em>
+				</p>
+			</dd>
+			<dt><code>std.r#test.TempDir</code></dt>
+			<dd>
+				<p>
+					A real directory on a real disk, for when you genuinely need one:
+				</p>
+				<figure>
+					<pre><code>
+let t = std.r#test.TempDir.with_prefix("wc")?
+defer std.r#test.TempDir.close_quiet(move t)
+let path = t.join("a.txt")
+					</code></pre>
+				</figure>
+				<p>
+					It is <code>linear</code>, so the compiler makes you close it. Note the <code>r#</code> — <code>test</code> is a keyword.
+					<strong>Never write <code>"/tmp/…"</code> literals in a test.</strong>
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Remove <code>std.Malformed</code> from <code>word_count</code>’s <code>fails</code> row. Read the error, and understand where it came from.</li>
+			<li>Write a non-UTF-8 byte sequence with <code>std.sys.Fs.write</code>, then <code>read_text</code> it. Read the failure. Then handle it with <code>std.text.from_utf8_lossy</code>.</li>
+			<li>Replace <code>write_atomic</code> with <code>write</code> in <code>copy_safely</code>. The test still passes — now explain what you lost.</li>
+			<li>Test the fault case: <code>provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed }</code>, write <code>"first"</code>, set <code>std.sim.Disk.faults(.{ eio_at: 2, space: 0 })</code>, attempt a second write, and assert the file still says <code>"first"</code>.</li>
+			<li>Use <code>std.r#test.TempDir</code> for one test. Forget the <code>defer</code> and read <code>linear_not_consumed</code>.</li>
+			<li>Write <code>"$dir/$name"</code> instead of <code>std.path.join</code>, then test it with a <code>dir</code> that already ends in a slash.</li>
+			<li>Use <code>std.sys.Fs.list</code> to walk a directory in <code>MemFs</code>. Then look at the <code>walk</code> package for recursive traversal.</li>
+			<li>Open a file with <code>std.sys.Fs.open</code> and deliberately forget to close it. Read the refusal.</li>
+			<li>Build the binary and pipe it into <code>head -1</code> on a large file. Does it report a broken-pipe error? Make it not.</li>
+			<li>Read stdin with <code>std.sys.Stdio.read_all_bytes(std.u64.MAX)</code> and <code>.to_str()?</code>, so the tool works both with a filename and in a pipe.</li>
+			<li>Use <code>std.sys.Fs.read_into(path, mut bytes)</code> in a loop over many files, calling <code>bytes.clear()</code> between them, and compare allocations against <code>read()</code> with <code>blood profile --alloc</code>.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Why is the file system a service rather than just functions?</dt>
+			<dd>
+				<p>
+					So that it can be replaced — in tests, in simulation, in a sandbox — without the code that uses it knowing.
+					Every one of the tests above runs with no disk at all, and <code>word_count</code> was not written any differently to allow that.
+				</p>
+			</dd>
+			<dt>What is the difference between <code>MemFs</code> and <code>SimFs</code>?</dt>
+			<dd>
+				<p>
+					<code>MemFs</code> is a working in-memory file system — it does what a file system does, quickly.
+					<code>SimFs</code> (with <code>SimDisk</code>) is a <em>simulator</em>, built to misbehave on command: I/O errors at a given write, out-of-space, and so on.
+					Use <code>MemFs</code> for the happy path and <code>SimFs</code> for the failure path.
+				</p>
+			</dd>
+			<dt>How do I read a big file without loading it all?</dt>
+			<dd>
+				<p>
+					<code>std.sys.Fs.mmap_ro_os</code> / <code>mmap_ro_fd</code> give you a <code>std.ReadMap</code>.
+					Or read in chunks with <code>read_into</code> and a reused <code>Bytes</code>.
+					For line-by-line scanning with no allocation, the bytes guide’s <code>next_line</code> loop is the idiom.
+				</p>
+			</dd>
+			<dt>Is there a path type, or is everything a <code>str</code>?</dt>
+			<dd>
+				<p>
+					Both. <code>str</code> works for ordinary paths and <code>std.path.*</code> operates on it.
+					<code>std.path.OsPath</code> is there for raw POSIX bytes that may not be valid UTF-8.
+				</p>
+			</dd>
+			<dt>What about networking?</dt>
+			<dd>
+				<p>
+					Same model: <code>std.sys.Net</code>, <code>std.sys.Unix</code>, <code>std.sys.Dns</code>, <code>std.sys.Poll</code> are services, and <code>std.sim.NetEnv</code> gives tests in-memory sockets.
+					For HTTP, <code>blood pkg add http</code> — and remember that <code>http</code> asks for a <code>tls.Tls</code> that you must supply.
+				</p>
+			</dd>
+			<dt>Can a package I downloaded read my files?</dt>
+			<dd>
+				<p>
+					Only if you let it. <code>caps: [.Fs]</code> in its manifest, and your <code>Dep { caps: [...] }</code>, both have to allow it, and <code>blood check</code> refuses ungranted access.
+					The caveats, from the security policy: <code>caps</code> only limits a package whose <em>own</em> manifest sets it, it does not block services a caller passes in, and <code>allow_ffi: true</code> bypasses all of it.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-17-services/" rel="prev">← Exercise 17: Services</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-19-command-line-programs/" rel="next">Exercise 19: Command-Line Programs →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
