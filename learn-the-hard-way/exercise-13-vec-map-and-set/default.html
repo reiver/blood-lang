@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>Exercise 13: Vec, Map and Set — Learn Blood The Hard Way</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="blood" />
+<meta name="category" content="collections" />
+<meta name="category" content="learn the hard way" />
+<meta name="category" content="map" />
+<meta name="category" content="vec" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../">Blood</a></li>
+		<li><a href="../">Learn Blood The Hard Way</a></li>
+		<li><a href="./" aria-current="page">Exercise 13</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">Exercise 13: <code>Vec</code>, <code>Map</code> and <code>Set</code></h1>
+			<p>
+				three collections, and the lookup method that decides whether you allocate
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<figure>
+		<pre><code>
+namespace tally
+
+pub fn count_words(text: str) -&gt; Map&lt;str, u64&gt; {
+    let counts = Map.new&lt;str, u64&gt;()
+    for word in text.split(" ") {
+        let seen = counts.lookup(word) ?? 0
+        counts.insert(word, seen + 1)
+    }
+    counts
+}
+
+pub fn unique(xs: Vec&lt;u64&gt;) -&gt; Vec&lt;u64&gt; {
+    let seen = Set.new&lt;u64&gt;()
+    let out: Vec&lt;u64&gt; = []
+    for x in xs {
+        if seen.insert(x) { out.push(x) }
+    }
+    out
+}
+
+pub fn evens(move v: Vec&lt;u64&gt;) -&gt; Vec&lt;u64&gt; {
+    v.retain { x =&gt; x % 2 == 0 }
+    v
+}
+
+test "counting" {
+    let c = count_words("a b a c a")
+    assert c.len() == 3
+    assert c.get("a")? == 3
+    assert c.lookup("zzz") == .None
+}
+
+test "sets" {
+    assert unique([1, 2, 1, 3, 2]).len() == 3
+}
+
+test "vectors" {
+    let v: Vec&lt;u64&gt; = [3, 1, 2]
+    v.sort()
+    assert v[0] == 1
+    assert evens(move v).len() == 1
+
+    let w: Vec&lt;u64&gt; = Vec.with_capacity&lt;u64&gt;(8)
+    assert w.is_empty()
+}
+		</code></pre>
+	</figure>
+	<section>
+		<h1>Making Them</h1>
+		<figure>
+			<pre><code>
+let a: Vec&lt;u64&gt; = []                    // empty, typed by the slot
+let b: Vec&lt;u64&gt; = [1, 2, 3]
+let c = Vec.with_capacity&lt;Line&gt;(8)
+let d = Vec.filled&lt;u64&gt;(n, 0)
+
+let m = Map.new&lt;str, u64&gt;()
+let m2: Map&lt;str, u64&gt; = []              // also works
+
+let s = Set.new&lt;u64&gt;()
+			</code></pre>
+		</figure>
+		<p>
+			Prefer <code>[]</code> to <code>Vec.new&lt;T&gt;()</code> when the type is clear from the slot — it builds an empty typed <code>Vec</code>, <code>Map</code> or <code>Set</code>.
+			(<code>[:]</code> for an empty map is <em>refused</em>; <code>[]</code> covers all three.)
+		</p>
+		<p>
+			Write <code>Vec.with_capacity&lt;Line&gt;(8)</code> with explicit type arguments only when nothing else pins them down. Normally they infer.
+		</p>
+		<p>
+			There is no <code>[0; n]</code> array-repeat syntax for a <code>Vec</code>. Use <code>Vec.filled(n, 0)</code>.
+		</p>
+	</section>
+	<section>
+		<h1>The Lookup Family</h1>
+		<p>
+			This is the thing to actually learn in this exercise. Blood gives you several ways to read an element, and they differ in <strong>what they cost</strong> and <strong>how they fail</strong>:
+		</p>
+		<dl>
+			<dt><code>v[i]</code> — borrows, traps</dt>
+			<dd><p>No allocation. Out of range is <code>bounds_check</code>, a trap you cannot catch. Use it when you have already established the index is valid.</p></dd>
+			<dt><code>v.get(i)</code> / <code>m.get(k)</code> — <strong>clones</strong>, fails</dt>
+			<dd><p>Fails <code>NotFound</code> when absent. <strong>Clones the value on a hit.</strong> This is the one people reach for by habit and should not.</p></dd>
+			<dt><code>v.get_view(i)</code> / <code>m.get_view(k)</code> — borrows, <code>Option</code></dt>
+			<dd><p>Returns <code>Option&lt;view T&gt;</code>. No allocation. <strong>Usually what you want.</strong></p></dd>
+			<dt><code>v.get_cloned(i)</code> / <code>m.get_cloned(k)</code> — clones, <code>Option</code></dt>
+			<dd><p>Returns <code>Option&lt;T&gt;</code>. Explicit about the copy.</p></dd>
+			<dt><code>m.lookup(k)</code> — <code>Option&lt;V&gt;</code></dt>
+			<dd><p>The map’s “is it there?” that does not fail.</p></dd>
+		</dl>
+		<p>
+			The idiom table says it plainly: use <code>get_view</code> or <code>get_cloned</code>, and reserve <code>get(i)?</code> for when absence is genuinely exceptional.
+		</p>
+		<p>
+			There is also a <code>view_escapes</code> trap worth knowing: a generic <code>.clone()</code> reached through <code>get_view</code> can be refused. The fix is <code>Vec.get_cloned(i)</code>.
+		</p>
+	</section>
+	<section>
+		<h1><code>Vec</code></h1>
+		<figure>
+			<pre><code>
+.len()  .is_empty()  .contains(x)
+.push(move x)  .pop() fails NotFound
+.clear()  .truncate(n)
+.sort()  .sort_by { a, b =&gt; … }
+.get(i)  .get_view(i)  .get_cloned(i)
+.slice(a, b)        // CLONES — prefer v.view_of()[a..b]
+.view_of()  .view_of_mut()
+.items.slice_mut(a, b)
+.map { }  .filter { }  .fold(init) { }  .retain { }  .find_index { }
+.append_move(move more)  .append_copy(more)
+			</code></pre>
+		</figure>
+		<p>
+			Three notes:
+		</p>
+		<ul>
+			<li><code>push</code> takes its argument by <code>move</code>. Sinks always do.</li>
+			<li><code>retain</code> filters <strong>in place</strong>; <code>filter</code> builds a new <code>Vec</code>. Prefer <code>retain</code>.</li>
+			<li>There is <strong>no <code>move v[i]</code></strong>. Use <code>std.Vec.take(mut v, i)</code> or <code>std.Vec.replace(mut v, i, move x)</code>.</li>
+		</ul>
+		<p>
+			After reading <code>v[last]</code>, call <code>v.truncate(last)</code> — that is the idiom for popping the back without cloning.
+		</p>
+	</section>
+	<section>
+		<h1><code>Map</code> And Ordering</h1>
+		<figure>
+			<pre><code>
+Map.new&lt;K, V&gt;()
+.insert(move k, move v)  .remove(k) -&gt; Option&lt;V&gt;
+.shift_remove(k) -&gt; Option&lt;V&gt;         // preserves order
+.len()  .contains(k)
+.get(k) fails NotFound  .lookup(k) -&gt; Option&lt;V&gt;  .get_view(k)
+.keys_view()  .values_view()  .for_each { k, v =&gt; … }  .into_entries()
+			</code></pre>
+		</figure>
+		<p>
+			<code>K</code> must be <code>Eq + Hash</code>.
+		</p>
+		<p>
+			<strong><code>Map</code> keeps insertion order — until you call <code>.remove</code>.</strong>
+			<code>.shift_remove(k)</code> preserves it. If you need order preserved unconditionally, use <code>std.OrderedMap&lt;K, V&gt;</code>.
+		</p>
+	</section>
+	<section>
+		<h1>The Security Note</h1>
+		<p>
+			<strong><code>Map</code>, <code>Set</code> and <code>std.OrderedMap</code> are unseeded.</strong>
+			Their hash is predictable, which means an attacker who controls your keys can force collisions and turn an O(1) lookup into O(n).
+		</p>
+		<p>
+			For untrusted keys — anything from a network request, a file you did not write, a user — use <code>std.SecureMap&lt;K, V&gt;</code>.
+		</p>
+		<p>
+			This is in Blood’s <code>SECURITY.md</code>, not just its style guide. Take it seriously.
+		</p>
+	</section>
+	<section>
+		<h1><code>Set</code></h1>
+		<figure>
+			<pre><code>
+Set.new&lt;T&gt;()
+.insert(move x) -&gt; bool       // true if it was new
+.remove(x) -&gt; bool
+.contains(x)  .len()  .items_view()
+			</code></pre>
+		</figure>
+		<p>
+			Note that <code>insert</code> returns a <code>bool</code> — <code>true</code> when the item was not already present.
+			That is what makes the <code>unique</code> function above a four-line function.
+		</p>
+	</section>
+	<section>
+		<h1>What You Should See</h1>
+		<figure>
+			<pre><code>
+$ blood test
+3 tests, 3 passed
+			</code></pre>
+		</figure>
+	</section>
+	<section>
+		<h1>Study Drills</h1>
+		<ol>
+			<li>Change <code>count_words</code> to use <code>counts.get(word)?</code> instead of <code>lookup(word) ?? 0</code>. What happens on the first occurrence of a word?</li>
+			<li>Rewrite <code>count_words</code> with <code>get_view</code> and compare allocation counts using <code>blood profile --alloc</code>.</li>
+			<li>Index a <code>Vec</code> out of range with <code>v[99]</code>. Read <code>bounds_check</code>. Then do the same with <code>v.get(99)?</code> and note the difference between a trap and a failure.</li>
+			<li>Try <code>let x = move v[0]</code>. Read <code>move_from_index</code>. Replace it with <code>std.Vec.take(mut v, 0)</code>.</li>
+			<li>Insert into a <code>Map</code>, remove a middle key with <code>.remove</code>, then iterate. Now do it with <code>.shift_remove</code>. Compare the orders.</li>
+			<li>Use a struct as a <code>Map</code> key without <code>@derive(Hash, Eq)</code>. Read the error, then fix it.</li>
+			<li>Replace a <code>Map</code> with a <code>std.SecureMap</code> and confirm the API is close enough to swap.</li>
+			<li>Compare <code>filter</code> and <code>retain</code> on a 100,000-element <code>Vec</code> with <code>blood bench</code>.</li>
+			<li>Use <code>Vec.with_capacity</code> before a loop that pushes 10,000 items, and compare against starting from <code>[]</code>.</li>
+			<li>Build a <code>Vec</code> in a loop, then <code>clear()</code> it and build it again. Confirm with <code>--alloc</code> that the second pass reuses the capacity.</li>
+			<li>Iterate a <code>Map</code> three ways — <code>for_each</code>, <code>keys_view()</code> and <code>entries()</code> — and work out which one clones.</li>
+			<li>Sort a <code>Vec&lt;Line&gt;</code> by a field with <code>v.sort_by { a, b =&gt; b.qty.cmp(a.qty) }</code>. Then try <code>std.sort.sort_by_key</code>.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Common Questions</h1>
+		<dl>
+			<dt>Why does <code>get</code> clone? That seems like a trap.</dt>
+			<dd>
+				<p>
+					It is, a bit — and Blood’s own documentation lists it under “Clones / Prefer.”
+					The reasoning is that <code>get</code> returns an owned value you can keep, which is what callers usually want from a fallible lookup.
+					The honest advice: reach for <code>get_view</code> first, and use <code>get</code> deliberately.
+				</p>
+			</dd>
+			<dt>Where is <code>HashMap</code> / <code>BTreeMap</code>?</dt>
+			<dd>
+				<p>
+					<code>Map</code> is the hash map. <code>std.OrderedMap</code> preserves insertion order through removals. <code>std.SecureMap</code> is the seeded one.
+					For a sorted map, sort a <code>Vec</code> of pairs, or look at the <code>kv</code> package.
+				</p>
+			</dd>
+			<dt>Is there a <code>VecDeque</code>?</dt>
+			<dd><p>Yes — <code>std.VecDeque</code>. <code>for x in move v</code> drains a <code>Vec</code> FIFO if that is all you need.</p></dd>
+			<dt>How do I store linear values in a <code>Vec</code>?</dt>
+			<dd>
+				<p>
+					A separate set of operations: <code>Vec.new_linear&lt;T&gt;()</code>, <code>push_linear</code>, <code>pop_linear</code>, and <code>Vec.drain_with(move v) { move x =&gt; … }</code>.
+					(<a href="../exercise-25-linear-types/">Exercise 25</a>.)
+				</p>
+			</dd>
+			<dt>Can I index a <code>Map</code> with <code>m[k]</code>?</dt>
+			<dd><p>No. Indexing is for <code>Vec</code>, slices and arrays. Maps use the named methods.</p></dd>
+			<dt>What is <code>@derive(std.SoA)</code> for?</dt>
+			<dd>
+				<p>
+					A struct-of-arrays alternative to <code>Vec&lt;T&gt;</code>: each field gets its own column.
+					For bulk numeric processing it is a large win, and the derive does all of it. See <a href="../exercise-20-derives/">Exercise 20</a>.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<nav class="pagination" aria-label="Exercise navigation">
+		<ul>
+			<li><a href="../exercise-12-views-and-slices/" rel="prev">← Exercise 12: Views and Slices</a></li>
+			<li><a href="../">All Exercises</a></li>
+			<li><a href="../exercise-14-option-and-default/" rel="next">Exercise 14: <code>Option</code> and <code>??</code> →</a></li>
+		</ul>
+	</nav>
+	<footer>
+		<include src="../../license.html"></include>
+	</footer>
+</article>
+</main>
+</body>
+</html>
