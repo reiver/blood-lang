@@ -198,6 +198,26 @@
 		<p>
 			The reasoning is sound — an obligation you can forge or silently dismantle is not an obligation — but it does mean a linear type is an API design commitment, not a keyword you sprinkle on.
 		</p>
+		<p>
+			Since <code>0.0.29</code> there is also an <em>explicit</em> way to seal something that is not linear at all.
+			A bare <code>@sealed</code> marker closes a <code>trait</code>, an ordinary <code>service</code>, or a <code>struct</code>:
+		</p>
+		<figure>
+			<pre><code>@sealed
+pub trait Marker {}
+
+@sealed
+pub struct Token {
+    pub id: u64
+}</code></pre>
+		</figure>
+		<p>
+			Outside the declaration’s home, callers cannot implement a sealed trait, provide a layer for a sealed service, or construct, spread with <code>..</code>, or destructure a sealed struct — even where the fields are <code>pub</code>.
+			It replaces the older workarounds for the same goal: a dummy <code>priv</code> operation on a service, or a private marker field on a struct.
+		</p>
+		<p>
+			So the two mechanisms now sit side by side: <code>linear</code> seals as a <em>consequence</em> of the consumption guarantee, and <code>@sealed</code> seals because you said to.
+		</p>
 	</section>
 	<section>
 		<h1>Where This Pays</h1>

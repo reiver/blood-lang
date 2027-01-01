@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <link rel="stylesheet" href="/text-readability/readmode.css" />
-<title>Ten Releases in Nine Days: Blood 0.0.19 to 0.0.28</title>
+<title>Twelve Releases in Eleven Days: Blood 0.0.19 to 0.0.30</title>
 <meta name="author" content="Charles Iliya Krempeaux" />
 <meta name="category" content="aws-lc" />
 <meta name="category" content="blood" />
@@ -25,9 +25,9 @@
 <article>
 	<header>
 		<hgroup>
-			<h1 property="headline">Ten Releases in Nine Days</h1>
+			<h1 property="headline">Twelve Releases in Eleven Days</h1>
 			<p>
-				December 22–30, 2026 — Blood 0.0.19 through 0.0.28
+				December 22, 2026 – January 1, 2027 — Blood 0.0.19 through 0.0.30
 			</p>
 		</hgroup>
 		<p>
@@ -35,7 +35,7 @@
 		</p>
 	</header>
 	<p>
-		<a href="../../">Blood</a> shipped <strong>ten public releases in nine days</strong>, including two on the final day.
+		<a href="../../">Blood</a> shipped <strong>twelve public releases in eleven days</strong> — two of them on December 30, and one on New Year’s morning.
 		The dates below come straight from the GitHub releases <abbr title="Application Programming Interface">API</abbr>.
 	</p>
 	<section>
@@ -61,6 +61,10 @@
 			<dd><p>&nbsp;</p></dd>
 			<dt><code>v0.0.28</code> — <time datetime="2026-12-30T09:29:24Z">December 30, 09:29 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
 			<dd><p>Six hours later. The largest change of the run — see below.</p></dd>
+			<dt><code>v0.0.29</code> — <time datetime="2026-12-31T20:45:43Z">December 31, 20:45 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p><code>@sealed</code>; per-package store heads for <code>check</code>, <code>test</code> and <code>build</code>; <code>std.Log.Sim</code>; <code>Ffi.links</code>; three new first-party packages (<code>s3.sigv4</code>, <code>epub</code>, <code>bibtex</code>); RSA and P-256/P-384 ECDSA in <code>crypto.Crypto</code>.</p></dd>
+			<dt><code>v0.0.30</code> — <time datetime="2027-01-01T02:42:17Z">January 1, 02:42 <abbr title="Coordinated Universal Time">UTC</abbr></time></dt>
+			<dd><p>A point release with <strong>zero</strong> signature changes (<code>api-diff</code>: 0 removed, 0 changed, 0 added) — and a breaking ownership rule anyway. See below.</p></dd>
 		</dl>
 	</section>
 	<section>
@@ -101,6 +105,30 @@ provide { crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live } {
 		</p>
 	</section>
 	<section>
+		<h1>0.0.30: Zero API Changes, One Breaking Rule</h1>
+		<p>
+			<code>0.0.30</code> is worth singling out for what it demonstrates about reading release notes on a pre-alpha language.
+			Its own notes open by saying there are <strong>no</strong> public signature removals, changes or additions — <code>api-diff</code> reports 0, 0 and 0.
+		</p>
+		<p>
+			It is still a breaking release, and one of the breaks is in the <a href="../../ownership/">ownership checker</a>:
+		</p>
+		<blockquote>
+			<p>
+				Rebinding a borrowed (lent) local variable while an inline slot borrow derived from it is still live is now rejected (including across sibling call arguments). Returning or storing a <code>view buf&lt;T&gt;</code> formed from a lent local is likewise rejected with <code>view_escapes</code>.
+			</p>
+		</blockquote>
+		<p>
+			Nothing in any signature changed. Code that compiled yesterday may not compile today regardless, because <em>what the checker accepts</em> is not part of the <abbr title="Application Programming Interface">API</abbr> surface that <code>api-diff</code> measures.
+		</p>
+		<p>
+			The other three breaks in the same release are a raised Clang floor on non-Windows AArch64 (upstream 18+, Apple 17+), new cumulative limits in <code>pkg/grammar</code>, and a checkout-pin floor moved from <code>0.0.29</code> to <code>0.0.30</code>.
+		</p>
+		<p>
+			The lesson for anyone tracking this language: <strong><code>api-diff</code> is necessary and not sufficient.</strong> Read the breaking-changes section, and re-run your build.
+		</p>
+	</section>
+	<section>
 		<h1>What This Cadence Costs You</h1>
 		<p>
 			Shipping daily into a pre-1.0 language with no backward-compatibility promise has a practical consequence for anyone trying to use it: <strong>every release can break your code</strong>, and several of these did.
@@ -129,6 +157,8 @@ provide { crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live } {
 		<ul>
 			<li>GitHub releases <abbr title="Application Programming Interface">API</abbr>, <code>repos/anomalyco/blood/releases</code>, retrieved December 30, 2026.</li>
 			<li><a href="https://github.com/anomalyco/blood/releases/tag/v0.0.28">Blood 0.0.28 release notes</a>.</li>
+			<li><a href="https://github.com/anomalyco/blood/releases/tag/v0.0.29">Blood 0.0.29 release notes</a>.</li>
+			<li><a href="https://github.com/anomalyco/blood/releases/tag/v0.0.30">Blood 0.0.30 release notes</a>.</li>
 			<li><a href="https://github.com/anomalyco/blood/releases/tag/v0.0.19">Blood 0.0.19 release notes</a>.</li>
 		</ul>
 	</section>

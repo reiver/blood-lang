@@ -167,6 +167,22 @@
 					Still early pre-alpha. Still not taking outside pull requests.
 				</p>
 			</dd>
+			<dt><time datetime="2026-12-31">December 31, 2026</time> ✅</dt>
+			<dd>
+				<p>
+					<a href="the-release-run/"><strong><code>0.0.29</code> adds <code>@sealed</code>.</strong></a>
+					A library can now close a <code>trait</code>, <code>service</code> or <code>struct</code> with a bare <code>@sealed</code> marker instead of the old tricks — a dummy <code>priv</code> operation, or a marker field.
+					The release also scopes <code>check</code>, <code>test</code> and <code>build</code> to per-package store heads, and adds three first-party packages.
+				</p>
+			</dd>
+			<dt><time datetime="2027-01-01">January 1, 2027</time> ✅</dt>
+			<dd>
+				<p>
+					<a href="the-release-run/"><strong><code>0.0.30</code>: zero API changes, one breaking ownership rule.</strong></a>
+					A New Year’s-morning point release whose own <code>api-diff</code> reports nothing removed, changed or added — and which nevertheless tightens the <a href="../ownership/">borrow checker</a> enough to reject code that compiled the day before.
+					Proof that on this language, <code>api-diff</code> is necessary and not sufficient.
+				</p>
+			</dd>
 		</dl>
 	</section>
 	<section>

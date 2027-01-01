@@ -177,6 +177,11 @@ pub fn main() -&gt; u8 needs { std.sys.Env, std.sys.Stdio } {
 			The principle: <strong>properties that must be true of the whole type are computed, not asserted.</strong>
 			You cannot lie to the compiler about whether your type is safely copyable, because you are not allowed to make the claim in the first place.
 		</p>
+		<p>
+			A related restriction arrived in <code>0.0.29</code> from the other direction.
+			A bare <code>@sealed</code> marker on a <code>trait</code>, <code>service</code> or <code>struct</code> stops anyone <em>outside</em> its home from implementing, providing or destructuring it — so a library can now say “this is mine to extend” in one word, where before it needed a dummy <code>priv</code> operation or a private marker field.
+			See <a href="../linear-types/">Linear Types</a>, where the same idea falls out of linearity automatically.
+		</p>
 	</section>
 	<section>
 		<h1>The Trade</h1>
