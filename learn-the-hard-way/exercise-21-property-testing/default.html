@@ -59,10 +59,19 @@ blood test
 		<figure>
 			<pre><code>
 $ blood test
-all rows fit on the pages FAILED (seed 0)
-  shrunk from 535 rows to 1
-  assertion_failed: 0 &lt; 1
-  replay: blood test --replay bt1_…
+query-v2 test scope=workspace
+props.all rows fit on the pages (depth 0, Direct) vm
+  fail cases=1 seed=0: assertion_failed: 0 &lt; 1
+  original: bt1_31_props.all rows fit on the pages_0_535
+  shrink: 14/192 probes
+  reduced: bt1_31_props.all rows fit on the pages_0_1
+  rerun: blood test --replay 'bt1_31_props.all rows fit on the pages_0_1' --engine vm
+  stack:
+  app:props.all rows fit on the pages
+    local0 = 0
+    local1 = {14 fields}
+    local2 = 1
+listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0
 			</code></pre>
 		</figure>
 		<p>
@@ -84,8 +93,8 @@ all rows fit on the pages FAILED (seed 0)
 		<h1>How A Property Test Is Declared</h1>
 		<figure>
 			<pre><code>
-test "name" (seed: u64) { … }
-test "name" (seed: u64, mut t: std.Tape) { … }
+test "name" (seed: u64) { ... }
+test "name" (seed: u64, mut t: std.Tape) { ... }
 			</code></pre>
 		</figure>
 		<dl>
@@ -150,7 +159,7 @@ blood test --seed 5                   # one seed
 blood test --seeds 0:64               # a sweep of 64
 blood test --fuzz 1000                # 1000 candidates
 blood test --fuzz 30s                 # search for 30 seconds
-blood test --replay bt1_…             # one exact case
+blood test --replay bt1_...             # one exact case
 blood test --trials 200
 blood test --shrink-probes 50
 blood test --trace 'name' --seed 5    # one case, with an event log

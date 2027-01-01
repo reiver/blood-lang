@@ -111,7 +111,7 @@ test "columns" {
     stars.push(Star { x: 21, y: 109 })
     stars.push(Star { x: 64, y: 25 })
     assert stars.len() == 2
-    assert stars.get_view(0)?.x == 21
+    assert stars.get_view(0) is .Some(s) &amp;&amp; s.x == 21
 }
 			</code></pre>
 		</figure>
@@ -186,6 +186,25 @@ test "find orders over 100" {
 			<code>sql.sqlite.Memory</code> is backed by <strong><code>bsqlite</code></strong> — a SQLite implementation <em>written in Blood</em>, in the same repository.
 			There is a PostgreSQL client too (<code>sql.pg</code>, <code>pg</code>).
 		</p>
+		<p>
+			Needs <em>two</em> packages — the interface and a backend:
+		</p>
+		<figure>
+			<pre><code>blood pkg add sql --caps Clock
+blood pkg add sql.sqlite --caps Clock,Fs,Random,Stdio</code></pre>
+		</figure>
+		<p>
+			The second one will refuse the first time and print the <code>Grant</code> it wants, because <code>bsqlite</code> is a dependency of a dependency:
+		</p>
+		<figure>
+			<pre><code>pkg: authority approval required (no files modified)
+  transitive dependency 'bsqlite' (via sql.sqlite -&gt; bsqlite) requires caps: [.Clock, .Fs, .Random, .Stdio]
+    grants:   Grant { via: ["sql.sqlite", "bsqlite"], source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }</code></pre>
+		</figure>
+		<p>
+			Paste that <code>Grant</code> into <code>package.blood</code> and run the command again.
+			That is <a href="../../packages/">the capability system</a> doing its job: nothing reaches your filesystem because a package three levels down wanted it.
+		</p>
 	</section>
 	<section>
 		<h1>The Full List</h1>
@@ -244,7 +263,7 @@ bind.Pack  abi.C  abi.Metal
 		<figure>
 			<pre><code>
 $ blood test
-… tests, all passed
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 		<p>

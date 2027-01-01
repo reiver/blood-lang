@@ -42,7 +42,7 @@ pub fn count_words(text: str) -&gt; Map&lt;str, u64&gt; {
     let counts = Map.new&lt;str, u64&gt;()
     for word in text.split(" ") {
         let seen = counts.lookup(word) ?? 0
-        counts.insert(word, seen + 1)
+        counts.insert(word.clone(), seen + 1)
     }
     counts
 }
@@ -81,8 +81,26 @@ test "vectors" {
     let w: Vec&lt;u64&gt; = Vec.with_capacity&lt;u64&gt;(8)
     assert w.is_empty()
 }
-		</code></pre>
+			</code></pre>
 	</figure>
+	<section>
+		<h1>Why <code>word.clone()</code>?</h1>
+		<p>
+			Look again at <code>count_words</code>. The loop variable <code>word</code> is a <em>view</em> into <code>text</code> — <code>for word in text.split(" ")</code> borrows, it does not copy.
+			But <code>Map.insert</code> <strong>keeps</strong> what you give it, so its signature is <code>.insert(move k, move v)</code>.
+		</p>
+		<p>
+			Hand it a view and the compiler answers:
+		</p>
+		<figure>
+			<pre><code>convention_mismatch: `std.Map.insert` takes argument 2 by `move`, but this argument is `view`;
+the callee keeps this argument: write `move` on it, or `.clone()` it</code></pre>
+		</figure>
+		<p>
+			You cannot <code>move</code> a view — there is no ownership to transfer — so the answer is <code>.clone()</code>, which gives the map its own <code>str</code>.
+			This is the clone ladder from <a href="../../ownership/">Ownership and Memory</a> in miniature: borrow if you can, move if you may, clone when the callee keeps it.
+		</p>
+	</section>
 	<section>
 		<h1>Making Them</h1>
 		<figure>
@@ -140,7 +158,7 @@ let s = Set.new&lt;u64&gt;()
 .len()  .is_empty()  .contains(x)
 .push(move x)  .pop() fails NotFound
 .clear()  .truncate(n)
-.sort()  .sort_by { a, b =&gt; … }
+.sort()  .sort_by { a, b =&gt; ... }
 .get(i)  .get_view(i)  .get_cloned(i)
 .slice(a, b)        // CLONES — prefer v.view_of()[a..b]
 .view_of()  .view_of_mut()
@@ -170,7 +188,7 @@ Map.new&lt;K, V&gt;()
 .shift_remove(k) -&gt; Option&lt;V&gt;         // preserves order
 .len()  .contains(k)
 .get(k) fails NotFound  .lookup(k) -&gt; Option&lt;V&gt;  .get_view(k)
-.keys_view()  .values_view()  .for_each { k, v =&gt; … }  .into_entries()
+.keys_view()  .values_view()  .for_each { k, v =&gt; ... }  .into_entries()
 			</code></pre>
 		</figure>
 		<p>
@@ -214,7 +232,7 @@ Set.new&lt;T&gt;()
 		<figure>
 			<pre><code>
 $ blood test
-3 tests, 3 passed
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

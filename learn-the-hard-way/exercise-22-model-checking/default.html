@@ -48,6 +48,17 @@
 blood pkg add verify --test
 		</code></pre>
 	</figure>
+	<p>
+		<strong>Put the model in a <code>*_tests.blood</code> file.</strong>
+		<code>--test</code> adds <code>verify</code> to <code>test_deps</code>, and an <code>impl verify.Model</code> sitting in an ordinary source file is refused:
+	</p>
+	<figure>
+		<pre><code>undeclared_dep: `verify.Model` belongs to package `verify`, which package `probe`'s
+`package.blood` lists only in `test_deps`: move its `Dep` (with its `source`) to `deps`</code></pre>
+	</figure>
+	<p>
+		The file below is <code>airlock_tests.blood</code>. Either keep it that way, or drop <code>--test</code> and let <code>verify</code> ship in your binary — the first is almost always what you want.
+	</p>
 	<section>
 		<h1>The Airlock</h1>
 		<p>
@@ -61,23 +72,64 @@ blood pkg add verify --test
 			<pre><code>
 namespace airlock
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub struct State { inner: bool, outer: bool }
 
-@derive(Copy, Show, std.Draw)
+@derive(Copy, Eq, Show)
 pub enum Action { OpenInner, OpenOuter, CloseInner, CloseOuter }
 
 @derive(Copy)
 pub struct Airlock { interlock: bool }
+
+impl verify.Model&lt;State, Action&gt; for Airlock {
+    fn init(_m: Self, mut out: Vec&lt;State&gt;) {
+        out.push(State { inner: false, outer: false })
+    }
+
+    fn actions(_m: Self, _s: State, mut out: Vec&lt;Action&gt;) {
+        out.push(Action.OpenInner)
+        out.push(Action.OpenOuter)
+        out.push(Action.CloseInner)
+        out.push(Action.CloseOuter)
+    }
+
+    fn step(m: Self, s: State, a: Action) -&gt; Option&lt;State&gt; {
+        match a {
+            .OpenInner =&gt;
+                if m.interlock &amp;&amp; s.outer { Option.None }
+                else { Option.Some(State { inner: true, outer: s.outer }) },
+            .OpenOuter =&gt;
+                if m.interlock &amp;&amp; s.inner { Option.None }
+                else { Option.Some(State { inner: s.inner, outer: true }) },
+            .CloseInner =&gt; Option.Some(State { inner: false, outer: s.outer }),
+            .CloseOuter =&gt; Option.Some(State { inner: s.inner, outer: false }),
+        }
+    }
+
+    fn check(_m: Self, s: State, mut broken: Vec&lt;verify.FailureId&gt;) {
+        if s.inner &amp;&amp; s.outer {
+            broken.push(verify.FailureId.invariant("both-open", verify.FailureKind.Custom("both doors open")))
+        }
+    }
+}
+
+impl verify.Named&lt;Action&gt; for Airlock {
+    fn action_name(_m: Self, a: Action) -&gt; str {
+        match a {
+            .OpenInner =&gt; "OpenInner",
+            .OpenOuter =&gt; "OpenOuter",
+            .CloseInner =&gt; "CloseInner",
+            .CloseOuter =&gt; "CloseOuter",
+        }
+    }
+}
 			</code></pre>
 		</figure>
 		<figure>
 			<pre><code>
-test "both doors must never be open together" {
-    let lock = Airlock { interlock: false }
+test "both doors must never be open together" {let lock = Airlock { interlock: false }
     let model = verify.spec&lt;Airlock, State, Action&gt;(lock)
-    let report = model.try_explore(.{ name: "airlock" })
-    assert report.verdict is verify.Proof.Proved { .. }
+    let _ = model.explore(.{})
 }
 			</code></pre>
 		</figure>
@@ -86,8 +138,7 @@ test "both doors must never be open together" {
 		</p>
 		<figure>
 			<pre><code>
-both doors open in 4 steps:
-  both checks ran before either door opened
+explore breaks both-open custom:both doors open after 2 steps
 			</code></pre>
 		</figure>
 		<p>
@@ -230,14 +281,17 @@ verify.assert_all_break(checks)
 		<figure>
 			<pre><code>
 $ blood test
-both doors must never be open together FAILED
-  verdict: Violated
-  shortest counterexample (4 steps):
-    OpenInner check, OpenOuter check, OpenInner, OpenOuter
+query-v2 test scope=workspace
+airlock.both doors must never be open together (depth 0, Direct) native
+  fail cases=1: blood failure: assert failed in verify:verify.Proof.assert_proved (.blood/pkgs/verify/assert.blood:64)
+expected proved, got violated explore both-open custom:both doors open: explore breaks both-open custom:both doors open after 2 steps
 
-# after setting interlock: true
+  rerun: blood test 'airlock.both doors must never be open together' --engine native
+listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0
+
+# now set interlock: true and run it again:
 $ blood test
-1 test, 1 passed
+ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

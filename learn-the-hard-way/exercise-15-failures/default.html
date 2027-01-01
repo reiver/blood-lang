@@ -80,10 +80,24 @@ test "failing and catching" {
 
 test "two error types" {
     assert parse_small("5")? == 10
-    assert (try parse_small("")).is_err()
-    assert (try parse_small("999")).is_err()
+
+    // `try` alone wraps exactly ONE error type into a Result.
+    // `parse_small` names two, so write an arm for each.
+    let a = parse_small("") catch {
+        ParseError.Empty =&gt; 1,
+        ParseError.BadDigit { .. } =&gt; 2,
+        TooBig { .. } =&gt; 3,
+    }
+    assert a == 1
+
+    let b = parse_small("999") catch {
+        ParseError.Empty =&gt; 1,
+        ParseError.BadDigit { .. } =&gt; 2,
+        TooBig { .. } =&gt; 3,
+    }
+    assert b == 3
 }
-		</code></pre>
+			</code></pre>
 	</figure>
 	<section>
 		<h1>Failure Versus Trap</h1>
@@ -269,7 +283,7 @@ catch {
 		<figure>
 			<pre><code>
 $ blood test
-2 tests, 2 passed
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

@@ -70,9 +70,13 @@ blood test
 		<figure>
 			<pre><code>
 $ blood test
-a partial last page FAILED
-  assertion_failed: 2 == 3
-2 tests, 1 passed, 1 failed
+query-v2 test scope=workspace
+pages.a partial last page (depth 0, Direct) native
+  fail cases=1: blood failure: assert failed in cap:pages.a partial last page (main.blood:12)
+2 != 3
+
+  rerun: blood test 'pages.a partial last page' --engine native
+listed=0 picked=2 executed=2 passed=1 failed=1 skipped=0 refused=0
 			</code></pre>
 		</figure>
 		<p>
@@ -165,16 +169,16 @@ pub fn page_count(rows: u64, per_page: u64) -&gt; u64 {
 		<figure>
 			<pre><code>
 @tag("slow")
-test "a big one" { … }
+test "a big one" { ... }
 
 @skip("flaky on arm64")
-test "not right now" { … }
+test "not right now" { ... }
 
 @timeout(ms: 500)
-test "must be quick" { … }
+test "must be quick" { ... }
 
 @target(os: "macos")
-test "only on a Mac" { … }
+test "only on a Mac" { ... }
 			</code></pre>
 		</figure>
 		<p>

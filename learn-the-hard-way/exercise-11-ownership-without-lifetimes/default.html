@@ -86,7 +86,7 @@ error: cannot mutate or move `name` while view `best` borrows it
 		</p>
 		<figure>
 			<pre><code>
-fn pick(a: str, b: str) -&gt; view str from { a, b } { … }
+fn pick(a: str, b: str) -&gt; view str from { a, b } { ... }
 			</code></pre>
 		</figure>
 		<p>
@@ -167,12 +167,12 @@ pub fn longer(x: str, y: str) -&gt; view str {
     if x.len() &gt;= y.len() { x } else { y }
 }
 
-pub fn widest(rows: Vec&lt;Row&gt;) -&gt; view str {
-    let best: view str = ""
-    for r in rows {
-        best = longer(best, r.name)
+pub fn widest(rows: Vec&lt;Row&gt;) -&gt; view str from { rows } {
+    let best: u64 = 0
+    for i in 0..rows.len() {
+        if rows[i].name.len() &gt; rows[best].name.len() { best = i }
     }
-    best
+    rows[best].name
 }
 
 test "views don't copy" {
@@ -192,11 +192,42 @@ test "a view into a vec" {
 		</figure>
 	</section>
 	<section>
+		<h1>Why <code>widest</code> Looks Like That</h1>
+		<p>
+			The obvious way to write <code>widest</code> does not compile, and it is worth typing out so you see the refusal yourself:
+		</p>
+		<figure>
+			<pre><code>pub fn widest(rows: Vec&lt;Row&gt;) -&gt; view str {
+    let best: view str = ""
+    for r in rows {
+        best = longer(best, r.name)      // refused
+    }
+    best
+}</code></pre>
+		</figure>
+		<p>
+			The compiler answers with an ownership rule named <code>LenderKilled</code>:
+		</p>
+		<blockquote>
+			<p>
+				the compiler can’t rule out that a view is still used after the value it points into is changed, moved or freed
+			</p>
+		</blockquote>
+		<p>
+			Each turn of the loop makes <code>best</code> point into a <em>different</em> <code>r</code>, and <code>r</code> only lives for one iteration.
+			Carrying an index instead sidesteps the whole question: a <code>u64</code> borrows nothing, and the single view is taken once, at the end, from <code>rows</code> itself.
+		</p>
+		<p>
+			That is also why the signature says <code>-&gt; view str from { rows }</code>.
+			<code>from { ... }</code> names which parameters the returned view may borrow from — it is the one place Blood asks you to write the relationship down, and you need it only when a function hands a view back out.
+		</p>
+	</section>
+	<section>
 		<h1>What You Should See</h1>
 		<figure>
 			<pre><code>
 $ blood test
-2 tests, 2 passed
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

@@ -211,11 +211,16 @@ i += 1          // fine
 		</p>
 		<figure>
 			<pre><code>
+@derive(Eq, Show)
+pub struct Line { sku: str, qty: u64 }
+
 pub fn Line.total(l: Line) -&gt; u64 { l.qty * 3 }
 
-// both of these work:
-let a = Line.total(line)
-let b = line.total()
+test "both of these work" {
+    let line = Line { sku: "bolt", qty: 4 }
+    assert Line.total(line) == 12
+    assert line.total() == 12
+}
 			</code></pre>
 		</figure>
 		<p>
@@ -239,7 +244,7 @@ let b = line.total()
 		<figure>
 			<pre><code>
 $ blood test
-1 test, 1 passed
+ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

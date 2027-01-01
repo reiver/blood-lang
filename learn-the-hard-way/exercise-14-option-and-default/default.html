@@ -54,13 +54,13 @@ pub fn first_long(xs: Vec&lt;str&gt;) -&gt; Option&lt;str&gt; {
     .None
 }
 
-pub fn require_host(c: Config) -&gt; str {
+pub fn require_host(move c: Config) -&gt; str {
     let .Some(h) = c.host else { return "localhost" }
     h
 }
 
 pub fn doubled(o: Option&lt;u64&gt;) -&gt; Option&lt;u64&gt; {
-    o.map { n =&gt; n * 2 }
+    o.map { move n =&gt; n * 2 }
 }
 
 test "defaults" {
@@ -79,7 +79,7 @@ test "finding and defaulting" {
     assert doubled(.Some(4)) == .Some(8)
     assert doubled(.None) == .None
 }
-		</code></pre>
+			</code></pre>
 	</figure>
 	<section>
 		<h1>There Is No Null</h1>
@@ -204,7 +204,7 @@ a ?? .None is .Some(_)        // parses as:  a ?? (.None is .Some(_))
 		<figure>
 			<pre><code>
 $ blood test
-2 tests, 2 passed
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

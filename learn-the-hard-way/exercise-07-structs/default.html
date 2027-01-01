@@ -53,7 +53,7 @@ pub fn moved(p: Point, dx: i64) -&gt; Point {
     Point { x: p.x + dx, ..p }
 }
 
-pub fn relabel(l: Line, note: str) -&gt; Line {
+pub fn relabel(move l: Line, move note: str) -&gt; Line {
     Line { note, ..l }
 }
 
@@ -69,7 +69,7 @@ test "spread and shorthand" {
     assert moved(p, 5) == Point { x: 6, y: 2 }
 
     let l = Line { sku: "bolt", qty: 4 }
-    let m = relabel(l, "urgent")
+    let m = relabel(move l, "urgent")
     assert m.qty == 4 &amp;&amp; m.note == "urgent"
 }
 
@@ -82,7 +82,7 @@ test "patterns" {
     let Line { sku, .. } = l
     assert sku == "nut"
 }
-		</code></pre>
+			</code></pre>
 	</figure>
 	<section>
 		<h1>Fields, Defaults And Spread</h1>
@@ -92,6 +92,11 @@ test "patterns" {
 		</p>
 		<p>
 			<code>Line { note, ..l }</code> is shorthand: a bare name fills the field of the same name from a matching local.
+		</p>
+		<p>
+			Because both of those consume what they take from, <code>relabel</code> declares <code>move</code> on <em>both</em> parameters.
+			Try deleting either one and the compiler answers <code>moved_read_param</code>: a read borrow cannot be moved into an owned result.
+			The call site says it too — <code>relabel(move l, "urgent")</code> — though the string literal needs no <code>move</code>, because a literal is already an owned temporary.
 		</p>
 		<p>
 			A <strong>struct cannot contain itself inline</strong> — you get <code>unsupported_type</code>.
@@ -206,7 +211,7 @@ list("ab", .{ offset: 5 })
 		<figure>
 			<pre><code>
 $ blood test
-3 tests, 3 passed
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

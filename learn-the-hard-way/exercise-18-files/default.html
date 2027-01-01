@@ -67,7 +67,8 @@ pub fn main() -&gt; u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         std.sys.Stdio.write_out("${word_count(path)?}\n")?
         0
     } catch {
-        e =&gt; { std.sys.Stdio.eprintln("wc: $e"); 1 }
+        std.sys.IoError { path, .. } =&gt; { std.sys.Stdio.eprintln("wc: cannot read $path"); 1 },
+        std.Malformed { .. } =&gt; { std.sys.Stdio.eprintln("wc: usage: wc FILE"); 2 },
     }
 }
 
@@ -80,7 +81,11 @@ test "counting words in memory" {
 
 test "a missing file fails" {
     provide { std.sys.MemFs } {
-        assert (try word_count("/nope.txt")).is_err()
+        let r = word_count("/nope.txt") catch {
+            std.sys.IoError { .. } =&gt; 0,
+            std.Malformed { .. } =&gt; 1,
+        }
+        assert r == 0
     }
 }
 
@@ -91,7 +96,7 @@ test "copy is atomic" {
         assert std.sys.Fs.read_text("/dst")? == "hello"
     }
 }
-		</code></pre>
+			</code></pre>
 	</figure>
 	<section>
 		<h1>The <code>std.sys.Fs</code> Surface</h1>
@@ -224,7 +229,7 @@ let path = t.join("a.txt")
 		<figure>
 			<pre><code>
 $ blood test
-3 tests, 3 passed
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>

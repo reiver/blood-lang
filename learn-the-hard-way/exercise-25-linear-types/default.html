@@ -153,7 +153,7 @@ fn pass&lt;T: ?Discard&gt;(move x: T) -&gt; T { x }
 Vec.new_linear&lt;T&gt;()
 v.push_linear(move x)
 v.pop_linear() -&gt; T
-Vec.drain_with(move v) { move x =&gt; … }
+Vec.drain_with(move v) { move x =&gt; ... }
 			</code></pre>
 		</figure>
 		<p>
@@ -194,8 +194,8 @@ s.share()                     // call inside fork { ... }
 Shared.with_mutex(s, f)       // forwards fails
 Shared.try_with_mutex(s, f)   // .None on contention
 Shared.try_unwrap_mutex(move s) -&gt; Result&lt;T, Shared&lt;Mutex&lt;T&gt;&gt;&gt;
-Shared.release_with(move s) { move v =&gt; … }
-Shared.release_mutex_with(move s) { move v =&gt; … }
+Shared.release_with(move s) { move v =&gt; ... }
+Shared.release_mutex_with(move s) { move v =&gt; ... }
 			</code></pre>
 		</figure>
 		<p>
@@ -229,11 +229,17 @@ Shared.release_mutex_with(move s) { move v =&gt; … }
 		<figure>
 			<pre><code>
 $ blood test
-1 test, 1 passed
+ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0
 
-# after deleting the defer:
+# now delete the `defer` line and check again:
 $ blood check
-error[linear_not_consumed]: `fd` must be consumed exactly once
+[access] rejected linear_not_consumed: linear value `fd` must be consumed before scope exit (cap:linear.write_line) at main.blood:9:5 (expr 7)
+ --&gt; main.blood:9:5
+  |
+9 |     std.sys.Fs.write_all(fd, line)?
+ at main.blood:8:25 (expr 2): `fd` bound here
+  hint: consume `fd` on every exit path (e.g. `close(move fd)` or return it)
+error: 1 definition(s) refused
 			</code></pre>
 		</figure>
 	</section>

@@ -106,24 +106,36 @@
 			This is a complete command-line program, from the project’s own examples:
 		</p>
 		<figure>
-			<pre><code>@derive(cli.Command)
+			<pre><code>
+namespace app
+
+@derive(cli.Command)
 pub struct Greet {
-	@cli.Command(short: "n", help: "How many times to greet", default: "1")
-	count: u64,
-	@cli.Command(positional: true, help: "Who to greet")
-	names: Vec&lt;str&gt;,
+    @cli.Command(short: "n", help: "How many times to greet", default: "1")
+    count: u64,
+    @cli.Command(positional: true, help: "Who to greet")
+    names: Vec&lt;str&gt;,
+}
+
+pub fn greet(g: Greet) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for name in g.names {
+        for _ in 0..g.count {
+            std.sys.Stdio.write_out("hello, $name\n")?
+        }
+    }
 }
 
 pub fn main() -&gt; u8 needs { std.sys.Env, std.sys.Stdio } {
-	try {
-		let g = cli.parse&lt;Greet&gt;(std.os.args())?
-		greet(g)?
-		0
-	} catch {
-		std.sys.IoError { .. } =&gt; 1,
-		u =&gt; cli.report(u),
-	}
-}</code></pre>
+    try {
+        let g = cli.parse&lt;Greet&gt;(std.os.args())?
+        greet(g)?
+        0
+    } catch {
+        std.sys.IoError { .. } =&gt; 1,
+        u =&gt; cli.report(u),
+    }
+}
+			</code></pre>
 		</figure>
 		<p>
 			The struct <em>is</em> the specification.

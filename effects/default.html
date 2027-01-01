@@ -108,11 +108,39 @@ pub layer Greeter.Plain: Greeter {
 	<section>
 		<h1>Wrapping Layers Replace Middleware</h1>
 		<p>
-			A layer can target the same service it needs:
+			A layer can target the same service it needs — <code>layer S.Wrap: S needs { S }</code>:
 		</p>
 		<figure>
-			<pre><code>layer S.Wrap: S needs { S } { /* ... */ }</code></pre>
+			<pre><code>
+namespace mid
+
+pub service Greeter default Greeter.Plain {
+    fn greet(name: str) -&gt; str;
+    fn farewell(name: str) -&gt; str;
+}
+
+pub layer Greeter.Plain: Greeter {
+    fn greet(name: str) -&gt; str { "hi $name" }
+    fn farewell(name: str) -&gt; str { "bye $name" }
+}
+
+// A wrapping layer: override one op, delegate the rest with `..`.
+pub layer Greeter.Loud: Greeter needs { Greeter } {
+    fn greet(name: str) -&gt; str { Greeter.greet(name).upper() }
+    ..
+}
+
+test "the wrapper sits above the base" {
+    provide { Greeter.Plain, Greeter.Loud } {
+        assert Greeter.greet("ana") == "HI ANA"
+        assert Greeter.farewell("ana") == "bye ana"
+    }
+}
+			</code></pre>
 		</figure>
+		<p>
+			<code>Greeter.Loud</code> overrides <code>greet</code> and lets the trailing <code>..</code> forward <code>farewell</code> untouched to the layer beneath it.
+		</p>
 		<p>
 			Same-service wrapping layers chain left-to-right above the non-wrapping base, regardless of where the base sits in the list.
 			So this —

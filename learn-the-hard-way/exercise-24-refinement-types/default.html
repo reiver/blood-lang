@@ -61,15 +61,15 @@ pub fn midpoint(lo: u64, hi: u64) -&gt; u64
 test "months" {
     assert quarter(1) == "Q1"
     assert quarter(12) == "Q4"
-    assert Month.check(13) == .None
-    assert Month.check(7) == .Some(7)
+    assert Month.check(13) is .None
+    assert Month.check(7) is .Some(7)
 }
 
-test "midpoint" {
+test "midpoint stays in range" {
     assert midpoint(0, 10) == 5
     assert midpoint(4, 4) == 4
 }
-		</code></pre>
+			</code></pre>
 	</figure>
 	<section>
 		<h1>Refinement Types (<code>where</code>)</h1>
@@ -118,7 +118,7 @@ Percent.check(n)   // -&gt; Option&lt;Percent&gt;
 fn midpoint(lo: u64, hi: u64) -&gt; u64
     requires lo &lt;= hi
     ensures { r =&gt; r &gt;= lo &amp;&amp; r &lt;= hi }
-{ … }
+{ ... }
 			</code></pre>
 		</figure>
 		<dl>
@@ -232,7 +232,7 @@ requires a &lt; b     // on a K: Ord
 		<figure>
 			<pre><code>
 $ blood test
-2 tests, 2 passed
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
 			</code></pre>
 		</figure>
 	</section>
